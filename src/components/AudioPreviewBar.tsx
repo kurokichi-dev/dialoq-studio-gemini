@@ -94,7 +94,7 @@ export function AudioPreviewBar({
       {!hasApiKey && (
         <div
           role="status"
-          className="flex items-center justify-between gap-3 p-3 text-xs text-amber-200 bg-amber-950/30 border border-amber-800/50 rounded-lg"
+          className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3 text-xs text-amber-200 bg-amber-950/30 border border-amber-800/50 rounded-lg"
         >
           <span>
             Masukkan <strong>Gemini API Key</strong> Anda di bilah atas sebelum menekan Generate Audio.
@@ -146,7 +146,7 @@ export function AudioPreviewBar({
               type="button"
               onClick={handleTogglePlay}
               aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
-              className="inline-flex items-center justify-center w-11 h-11 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition-colors shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center w-12 h-12 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition-colors shrink-0 cursor-pointer"
             >
               {isPlaying ? (
                 <Pause className="w-4 h-4" aria-hidden="true" />

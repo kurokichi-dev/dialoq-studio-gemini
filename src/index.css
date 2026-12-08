@@ -40,3 +40,30 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #334155;
 }
+
+/* Seek slider: thumb 20px supaya gampang digeser dengan jari di layar sentuh */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #38bdf8;
+  border: 2px solid #0b0f17;
+  cursor: pointer;
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #38bdf8;
+  border: 2px solid #0b0f17;
+  cursor: pointer;
+}

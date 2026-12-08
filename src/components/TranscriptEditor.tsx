@@ -53,10 +53,12 @@ export function TranscriptEditor({
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-        <div className="flex items-center gap-2 tabular-nums">
+        <div className="flex flex-wrap items-center gap-2 tabular-nums">
           <span>{parsedCount} turns terdeteksi</span>
           <span aria-hidden="true">·</span>
           <span>{charCount} karakter</span>
+          <span aria-hidden="true">·</span>
+          <span className="text-slate-500">✓ Tersimpan otomatis di browser ini</span>
         </div>
         <span>
           Label Speaker 1:, Speaker 2:, dan ## Transcript: otomatis dibersihkan sebelum dikirim ke API.

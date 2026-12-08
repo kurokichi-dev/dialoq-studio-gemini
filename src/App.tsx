@@ -17,19 +17,42 @@ import {
   DEFAULT_SPEAKER_2_STYLE,
   DEFAULT_SPEAKER_2_VOICE,
   parseTranscript,
+  PREBUILT_VOICES,
   SAMPLE_TRANSCRIPT,
   type SpeakerId,
 } from './utils/transcriptParser';
+import {
+  loadStoredWorkspace,
+  saveStoredWorkspace,
+} from './utils/workspaceStorage';
 
 type WorkspaceTab = 'editor' | 'turns';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('editor');
-  const [transcript, setTranscript] = useState<string>(SAMPLE_TRANSCRIPT);
-  const [speaker1Voice, setSpeaker1Voice] = useState<string>(DEFAULT_SPEAKER_1_VOICE);
-  const [speaker2Voice, setSpeaker2Voice] = useState<string>(DEFAULT_SPEAKER_2_VOICE);
-  const [speaker1Style, setSpeaker1Style] = useState<string>(DEFAULT_SPEAKER_1_STYLE);
-  const [speaker2Style, setSpeaker2Style] = useState<string>(DEFAULT_SPEAKER_2_STYLE);
+  // Pulihkan workspace terakhir dari localStorage (naskah + pengaturan
+  // speaker). Kalau belum pernah tersimpan, mulai dari sampel bawaan.
+  const [storedWorkspace] = useState(() => loadStoredWorkspace());
+  const storedVoice = (value: string, fallback: string) =>
+    PREBUILT_VOICES.some((voice) => voice.name === value) ? value : fallback;
+  const storedStyle = (value: string, fallback: string) =>
+    value.trim().length > 0 ? value : fallback;
+
+  const [transcript, setTranscript] = useState<string>(
+    storedWorkspace?.transcript ?? SAMPLE_TRANSCRIPT
+  );
+  const [speaker1Voice, setSpeaker1Voice] = useState<string>(
+    storedVoice(storedWorkspace?.speaker1Voice ?? '', DEFAULT_SPEAKER_1_VOICE)
+  );
+  const [speaker2Voice, setSpeaker2Voice] = useState<string>(
+    storedVoice(storedWorkspace?.speaker2Voice ?? '', DEFAULT_SPEAKER_2_VOICE)
+  );
+  const [speaker1Style, setSpeaker1Style] = useState<string>(
+    storedStyle(storedWorkspace?.speaker1Style ?? '', DEFAULT_SPEAKER_1_STYLE)
+  );
+  const [speaker2Style, setSpeaker2Style] = useState<string>(
+    storedStyle(storedWorkspace?.speaker2Style ?? '', DEFAULT_SPEAKER_2_STYLE)
+  );
   const [customStyles, setCustomStyles] = useState<Record<string, string>>({});
 
   const [apiKey, setApiKey] = useState<string>(() => loadStoredApiKey());
@@ -40,6 +63,22 @@ export default function App() {
 
   const hasApiKey = apiKey.trim().length > 0;
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const previewRef = useRef<HTMLDivElement | null>(null);
+
+  // Autosave workspace (debounce 400 ms) supaya naskah tidak hilang
+  // saat halaman di-refresh.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      saveStoredWorkspace({
+        transcript,
+        speaker1Voice,
+        speaker2Voice,
+        speaker1Style,
+        speaker2Style,
+      });
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [transcript, speaker1Voice, speaker2Voice, speaker1Style, speaker2Style]);
 
   const parsedTurns = useMemo(
     () => parseTranscript(transcript, customStyles),
@@ -202,6 +241,13 @@ export default function App() {
         return nextUrl;
       });
       setLastTurnCount(data.turnCount ?? payload.turns.length);
+      // Di layar kecil, hasil audio ada di bawah lipatan — gulir halus
+      // ke panel preview supaya user langsung melihatnya.
+      if (window.innerWidth < 1024) {
+        requestAnimationFrame(() => {
+          previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      }
     } catch (err: unknown) {
       const msg =
         err instanceof Error
@@ -216,7 +262,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#0B0F17] text-slate-100 flex flex-col">
       {/* Responsive Top Header Bar with Gemini API Key Settings */}
-      <header className="border-b border-slate-800/90 bg-[#0B0F17]/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-40 border-b border-slate-800/90 bg-[#0B0F17]/95 backdrop-blur-sm">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-6">
           <div className="flex items-center justify-between gap-4 shrink-0">
             <a
@@ -279,7 +325,7 @@ export default function App() {
             onInsertSpeakerLabel={handleInsertSpeakerLabel}
           />
 
-          <div className="flex-1 w-full min-w-0 flex flex-col gap-6">
+          <div className="flex-1 w-full min-w-0 flex flex-col gap-6 order-first lg:order-none">
             {/* Workspace Tabs & Content Container */}
             <section
               aria-label="Area Kerja Script dan Parsing"
@@ -341,18 +387,27 @@ export default function App() {
               )}
             </section>
 
-            <AudioPreviewBar
-              isGenerating={isGenerating}
-              canGenerate={parsedTurns.length > 0}
-              hasApiKey={hasApiKey}
-              audioUrl={audioUrl}
-              errorMessage={errorMessage}
-              lastTurnCount={lastTurnCount}
-              onGenerate={handleGenerateAudio}
-            />
+            <div ref={previewRef} className="scroll-mt-24">
+              <AudioPreviewBar
+                isGenerating={isGenerating}
+                canGenerate={parsedTurns.length > 0}
+                hasApiKey={hasApiKey}
+                audioUrl={audioUrl}
+                errorMessage={errorMessage}
+                lastTurnCount={lastTurnCount}
+                onGenerate={handleGenerateAudio}
+              />
+            </div>
           </div>
         </div>
       </main>
+
+      <footer className="border-t border-slate-800/90 py-5">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-1.5 text-xs text-slate-500">
+          <span>Dialoq Studio — Multi-Speaker TTS · Gemini 3.8 Flash</span>
+          <span>API key milikmu tersimpan lokal di browser, tidak pernah dikirim ke server kami.</span>
+        </div>
+      </footer>
     </div>
   );
 }
