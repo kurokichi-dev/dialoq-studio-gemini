@@ -1,4 +1,8 @@
-export type SpeakerId = 'Speaker 1' | 'Speaker 2';
+export type SpeakerId = 'Speaker 1' | 'Speaker 2' | 'Speaker 3';
+
+export const SPEAKERS: SpeakerId[] = ['Speaker 1', 'Speaker 2', 'Speaker 3'];
+
+export type VoiceGender = 'female' | 'male';
 
 export interface ParsedTurn {
   id: string;
@@ -11,19 +15,49 @@ export interface ParsedTurn {
 export interface SpeakerVoiceOption {
   name: string;
   tone: string;
+  gender: VoiceGender;
 }
 
+/**
+ * Katalog 30 prebuilt voice Gemini TTS.
+ * Deskripsi karakter (tone) sesuai dokumentasi resmi ai.google.dev
+ * (Speech generation — Prebuilt voices). Gender mengikuti tabel voice
+ * resmi Google (dipublikasikan di docs Gemini TTS; dikuatkan silang oleh
+ * beberapa mirror independen — Portkey, SkillMD, DeepWiki): 14 perempuan,
+ * 16 laki-laki. Nilai `name` adalah identifier voice yang dikirim ke API
+ * dan tidak boleh diubah.
+ */
 export const PREBUILT_VOICES: SpeakerVoiceOption[] = [
-  { name: 'Puck', tone: 'Upbeat & Conversational' },
-  { name: 'Kore', tone: 'Calm & Warm' },
-  { name: 'Charon', tone: 'Deep & Grounded' },
-  { name: 'Aoede', tone: 'Bright & Melodic' },
-  { name: 'Leda', tone: 'Gentle & Measured' },
-  { name: 'Sadaltager', tone: 'Steady & Seasoned' },
-  { name: 'Fenrir', tone: 'Energetic & Bold' },
-  { name: 'Zephyr', tone: 'Light & Friendly' },
-  { name: 'Orus', tone: 'Crisp & Direct' },
-  { name: 'Sulafat', tone: 'Soft & Soothing' },
+  { name: 'Zephyr', tone: 'Bright', gender: 'female' },
+  { name: 'Puck', tone: 'Upbeat', gender: 'male' },
+  { name: 'Charon', tone: 'Informative', gender: 'male' },
+  { name: 'Kore', tone: 'Firm', gender: 'female' },
+  { name: 'Fenrir', tone: 'Excitable', gender: 'male' },
+  { name: 'Leda', tone: 'Youthful', gender: 'female' },
+  { name: 'Orus', tone: 'Firm', gender: 'male' },
+  { name: 'Aoede', tone: 'Breezy', gender: 'female' },
+  { name: 'Callirrhoe', tone: 'Easy-going', gender: 'female' },
+  { name: 'Autonoe', tone: 'Bright', gender: 'female' },
+  { name: 'Enceladus', tone: 'Breathy', gender: 'male' },
+  { name: 'Iapetus', tone: 'Clear', gender: 'male' },
+  { name: 'Umbriel', tone: 'Easy-going', gender: 'male' },
+  { name: 'Algieba', tone: 'Smooth', gender: 'male' },
+  { name: 'Despina', tone: 'Smooth', gender: 'female' },
+  { name: 'Erinome', tone: 'Clear', gender: 'female' },
+  { name: 'Algenib', tone: 'Gravelly', gender: 'male' },
+  { name: 'Rasalgethi', tone: 'Informative', gender: 'male' },
+  { name: 'Laomedeia', tone: 'Upbeat', gender: 'female' },
+  { name: 'Achernar', tone: 'Soft', gender: 'female' },
+  { name: 'Alnilam', tone: 'Firm', gender: 'male' },
+  { name: 'Schedar', tone: 'Even', gender: 'male' },
+  { name: 'Gacrux', tone: 'Mature', gender: 'female' },
+  { name: 'Pulcherrima', tone: 'Forward', gender: 'female' },
+  { name: 'Achird', tone: 'Friendly', gender: 'male' },
+  { name: 'Zubenelgenubi', tone: 'Casual', gender: 'male' },
+  { name: 'Vindemiatrix', tone: 'Gentle', gender: 'female' },
+  { name: 'Sadachbia', tone: 'Lively', gender: 'male' },
+  { name: 'Sadaltager', tone: 'Knowledgeable', gender: 'male' },
+  { name: 'Sulafat', tone: 'Warm', gender: 'female' },
 ];
 
 export const VOCAL_TAGS: Array<{ tag: string; label: string }> = [
@@ -40,8 +74,23 @@ export const VOCAL_TAGS: Array<{ tag: string; label: string }> = [
 
 export const DEFAULT_SPEAKER_1_VOICE = 'Puck';
 export const DEFAULT_SPEAKER_2_VOICE = 'Leda';
+export const DEFAULT_SPEAKER_3_VOICE = 'Charon';
 export const DEFAULT_SPEAKER_1_STYLE = 'casual, witty young Indonesian storyteller';
 export const DEFAULT_SPEAKER_2_STYLE = 'calm, deadpan elderly grandmother';
+export const DEFAULT_SPEAKER_3_STYLE = 'calm, firm middle-aged father figure';
+
+/** Satu paket konfigurasi per speaker — bentuk ini yang dikirim generik ke API. */
+export interface SpeakerConfig {
+  speaker: SpeakerId;
+  voiceName: string;
+  defaultStyle: string;
+}
+
+export const DEFAULT_SPEAKER_CONFIGS: SpeakerConfig[] = [
+  { speaker: 'Speaker 1', voiceName: DEFAULT_SPEAKER_1_VOICE, defaultStyle: DEFAULT_SPEAKER_1_STYLE },
+  { speaker: 'Speaker 2', voiceName: DEFAULT_SPEAKER_2_VOICE, defaultStyle: DEFAULT_SPEAKER_2_STYLE },
+  { speaker: 'Speaker 3', voiceName: DEFAULT_SPEAKER_3_VOICE, defaultStyle: DEFAULT_SPEAKER_3_STYLE },
+];
 
 export const SAMPLE_TRANSCRIPT = `## Transcript:
 Speaker 1: Nek, kemarin aku coba bikin kopi kekinian pakai gula aren dan kayu manis <short pause> eh malah rasanya kayak jamu tolak angin. <chuckle>
@@ -73,9 +122,9 @@ export interface BuildPayloadResult {
 
 /**
  * Strips markdown transcript headers (e.g. "## Transcript:") and parses
- * Speaker 1: / Speaker 2: segments whether separated by newlines or inline
- * within a single paragraph. Preserves inline vocal tags like <short pause>,
- * <long pause>, <chuckle>, <sigh>, <gasp>, and |mhm|.
+ * Speaker 1: / Speaker 2: / Speaker 3: segments whether separated by newlines
+ * or inline within a single paragraph. Preserves inline vocal tags like
+ * <short pause>, <long pause>, <chuckle>, <sigh>, <gasp>, and |mhm|.
  */
 export function parseTranscript(
   rawInput: string,
@@ -96,13 +145,14 @@ export function parseTranscript(
     return [];
   }
 
-  const speakerRegex = /(?:^|(?<=[\s.!?;,"')\]—–-]))(Speaker\s*([12]))\s*:/gi;
+  const speakerRegex = /(?:^|(?<=[\s.!?;,"')\]—–-]))(Speaker\s*([123]))\s*:/gi;
   const matches: Array<{ speaker: SpeakerId; contentStart: number; matchStart: number }> = [];
 
   let match: RegExpExecArray | null;
   while ((match = speakerRegex.exec(cleaned)) !== null) {
     const speakerNum = match[2];
-    const speaker: SpeakerId = speakerNum === '1' ? 'Speaker 1' : 'Speaker 2';
+    const speaker: SpeakerId =
+      speakerNum === '1' ? 'Speaker 1' : speakerNum === '2' ? 'Speaker 2' : 'Speaker 3';
     matches.push({
       speaker,
       matchStart: match.index,
@@ -147,40 +197,39 @@ export function parseTranscript(
 
 /**
  * Builds the validated payload expected by the Gemini 3.8 TTS server route.
+ * Generik terhadap jumlah speaker: `speakers` adalah daftar konfigurasi
+ * (voice + style default) per speaker — nambah speaker ke-4 nanti tinggal
+ * nambah satu entri, tanpa mengubah fungsi ini.
  */
 export function buildTtsRequestPayload(params: {
   turns: ParsedTurn[];
-  speaker1Voice: string;
-  speaker2Voice: string;
-  speaker1DefaultStyle: string;
-  speaker2DefaultStyle: string;
+  speakers: SpeakerConfig[];
 }): BuildPayloadResult {
-  const {
-    turns,
-    speaker1Voice,
-    speaker2Voice,
-    speaker1DefaultStyle,
-    speaker2DefaultStyle,
-  } = params;
+  const { turns, speakers } = params;
 
   if (!turns || turns.length === 0) {
     return {
       payload: null,
       error:
-        'Tidak ada dialog yang valid. Gunakan format "Speaker 1: ..." dan "Speaker 2: ..." pada transcript.',
+        'Tidak ada dialog yang valid. Gunakan format "Speaker 1: ...", "Speaker 2: ..." atau "Speaker 3: ..." pada transcript.',
     };
   }
 
-  if (!speaker1Voice.trim() || !speaker2Voice.trim()) {
+  const missingVoice = speakers.find((s) => !s.voiceName.trim());
+  if (missingVoice) {
     return {
       payload: null,
-      error: 'Pilih voice untuk Speaker 1 dan Speaker 2 terlebih dahulu.',
+      error: `Pilih voice untuk ${missingVoice.speaker} terlebih dahulu.`,
     };
   }
 
+  const configBySpeaker = new Map<SpeakerId, SpeakerConfig>(
+    speakers.map((s) => [s.speaker, s])
+  );
+
   const turnPayloads: SpeechTurnPayload[] = turns.map((turn) => {
-    const fallbackStyle =
-      turn.speaker === 'Speaker 1' ? speaker1DefaultStyle : speaker2DefaultStyle;
+    const config = configBySpeaker.get(turn.speaker);
+    const fallbackStyle = config?.defaultStyle ?? '';
     const resolvedStyle = (turn.customStyle ?? '').trim() || fallbackStyle.trim();
 
     const speechMetadata: SpeechMetadataPayload = {
@@ -200,10 +249,10 @@ export function buildTtsRequestPayload(params: {
   return {
     payload: {
       turns: turnPayloads,
-      speakers: [
-        { speaker: 'Speaker 1', voiceName: speaker1Voice.trim() },
-        { speaker: 'Speaker 2', voiceName: speaker2Voice.trim() },
-      ],
+      speakers: speakers.map((s) => ({
+        speaker: s.speaker,
+        voiceName: s.voiceName.trim(),
+      })),
     },
     error: null,
   };

@@ -1,5 +1,11 @@
 import { FileText, RotateCcw } from 'lucide-react';
-import type { ParsedTurn } from '../utils/transcriptParser';
+import type { ParsedTurn, SpeakerConfig, SpeakerId } from '../utils/transcriptParser';
+
+const SPEAKER_DISPLAY: Record<SpeakerId, { color: string }> = {
+  'Speaker 1': { color: 'text-sky-400' },
+  'Speaker 2': { color: 'text-amber-400' },
+  'Speaker 3': { color: 'text-emerald-400' },
+};
 
 function renderTextWithVocalTags(text: string) {
   const segments = text.split(/(<[^<>]+>|\|[^|]+\|)/g);
@@ -17,10 +23,7 @@ function renderTextWithVocalTags(text: string) {
 
 interface ParsedTurnsPanelProps {
   turns: ParsedTurn[];
-  speaker1DefaultStyle: string;
-  speaker2DefaultStyle: string;
-  speaker1Voice: string;
-  speaker2Voice: string;
+  speakers: SpeakerConfig[];
   onUpdateTurnStyle: (turnId: string, style: string) => void;
   onResetTurnStyle: (turnId: string) => void;
   onSwitchToEditor: () => void;
@@ -29,15 +32,15 @@ interface ParsedTurnsPanelProps {
 
 export function ParsedTurnsPanel({
   turns,
-  speaker1DefaultStyle,
-  speaker2DefaultStyle,
-  speaker1Voice,
-  speaker2Voice,
+  speakers,
   onUpdateTurnStyle,
   onResetTurnStyle,
   onSwitchToEditor,
   onLoadSample,
 }: ParsedTurnsPanelProps) {
+  const configBySpeaker = new Map<SpeakerId, SpeakerConfig>(
+    speakers.map((s) => [s.speaker, s])
+  );
   if (turns.length === 0) {
     return (
       <div className="py-12 px-6 text-center bg-[#0B0F17] border border-slate-800 rounded-xl flex flex-col items-center justify-center gap-3">
@@ -46,8 +49,9 @@ export function ParsedTurnsPanel({
         </p>
         <p className="text-xs text-slate-400 max-w-md leading-relaxed">
           Pastikan naskah menggunakan awalan{' '}
-          <code className="text-sky-400">Speaker 1:</code> atau{' '}
-          <code className="text-amber-400">Speaker 2:</code> di awal baris atau di dalam paragraf.
+          <code className="text-sky-400">Speaker 1:</code>,{' '}
+          <code className="text-amber-400">Speaker 2:</code>, atau{' '}
+          <code className="text-emerald-400">Speaker 3:</code> di awal baris atau di dalam paragraf.
         </p>
         <div className="mt-2 flex flex-wrap items-center justify-center gap-2.5">
           <button
@@ -86,9 +90,9 @@ export function ParsedTurnsPanel({
         className="bg-[#0B0F17] border border-slate-800 rounded-xl divide-y divide-slate-800/80 overflow-hidden"
       >
         {turns.map((turn) => {
-          const isSpeaker1 = turn.speaker === 'Speaker 1';
-          const defaultStyle = isSpeaker1 ? speaker1DefaultStyle : speaker2DefaultStyle;
-          const voiceName = isSpeaker1 ? speaker1Voice : speaker2Voice;
+          const config = configBySpeaker.get(turn.speaker);
+          const defaultStyle = config?.defaultStyle ?? '';
+          const voiceName = config?.voiceName ?? '';
           const hasOverride = Boolean(turn.customStyle && turn.customStyle.trim().length > 0);
 
           return (
@@ -105,9 +109,7 @@ export function ParsedTurnsPanel({
                     /
                   </span>
                   <span
-                    className={`font-semibold ${
-                      isSpeaker1 ? 'text-sky-400' : 'text-amber-400'
-                    }`}
+                    className={`font-semibold ${SPEAKER_DISPLAY[turn.speaker].color}`}
                   >
                     {turn.speaker}
                   </span>

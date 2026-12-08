@@ -3,8 +3,20 @@ import assert from 'node:assert/strict';
 import {
   parseTranscript,
   buildTtsRequestPayload,
+  PREBUILT_VOICES,
   SAMPLE_TRANSCRIPT,
+  type SpeakerConfig,
 } from './transcriptParser';
+
+const TWO_SPEAKER_CONFIGS: SpeakerConfig[] = [
+  { speaker: 'Speaker 1', voiceName: 'Puck', defaultStyle: 'casual, witty young Indonesian storyteller' },
+  { speaker: 'Speaker 2', voiceName: 'Leda', defaultStyle: 'calm, deadpan elderly grandmother' },
+];
+
+const THREE_SPEAKER_CONFIGS: SpeakerConfig[] = [
+  ...TWO_SPEAKER_CONFIGS,
+  { speaker: 'Speaker 3', voiceName: 'Charon', defaultStyle: 'calm, firm middle-aged father figure' },
+];
 
 test('parses multi-line transcript and strips Speaker labels and ## Transcript header', () => {
   const input = `## Transcript:
@@ -33,6 +45,42 @@ test('parses inline single-paragraph dialogue with multiple speaker switches', (
       { speaker: 'Speaker 1', text: 'Empat puluh lima ribu, Nek.' },
     ]
   );
+});
+
+test('parses Speaker 3 labels inline and on new lines', () => {
+  const input = `Speaker 1: Nek, ini kopi apa? Speaker 3: <chuckle> Itu kopi gula aren, Cu.
+Speaker 2: <sigh> Sudah Nenek bilang jangan sok barista.
+Speaker 3: Tenang, Nek. Bapak yang bayar kopinya.`;
+
+  const turns = parseTranscript(input);
+  assert.equal(turns.length, 4);
+  assert.deepEqual(
+    turns.map((t) => t.speaker),
+    ['Speaker 1', 'Speaker 3', 'Speaker 2', 'Speaker 3']
+  );
+  assert.equal(turns[1].text, '<chuckle> Itu kopi gula aren, Cu.');
+  assert.equal(turns[3].text, 'Tenang, Nek. Bapak yang bayar kopinya.');
+});
+
+test('voice catalog has all 30 prebuilt voices, 14 female and 16 male', () => {
+  assert.equal(PREBUILT_VOICES.length, 30);
+  const names = new Set(PREBUILT_VOICES.map((v) => v.name));
+  assert.equal(names.size, 30);
+  // Voice lama tetap ada dengan nama value yang sama
+  for (const legacy of ['Puck', 'Kore', 'Charon', 'Aoede', 'Leda', 'Sadaltager', 'Fenrir', 'Zephyr', 'Orus', 'Sulafat']) {
+    assert.ok(names.has(legacy), `missing legacy voice ${legacy}`);
+  }
+  // Voice baru dari katalog resmi Gemini
+  for (const added of ['Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia']) {
+    assert.ok(names.has(added), `missing voice ${added}`);
+  }
+  const female = PREBUILT_VOICES.filter((v) => v.gender === 'female');
+  const male = PREBUILT_VOICES.filter((v) => v.gender === 'male');
+  assert.equal(female.length, 14);
+  assert.equal(male.length, 16);
+  assert.ok(female.some((v) => v.name === 'Leda' && v.tone === 'Youthful'));
+  assert.ok(male.some((v) => v.name === 'Puck' && v.tone === 'Upbeat'));
+  assert.ok(male.some((v) => v.name === 'Charon' && v.tone === 'Informative'));
 });
 
 test('handles SAMPLE_TRANSCRIPT cleanly without leaking labels', () => {
@@ -78,10 +126,7 @@ test('buildTtsRequestPayload applies per-turn customStyle override over default 
 
   const result = buildTtsRequestPayload({
     turns,
-    speaker1Voice: 'Puck',
-    speaker2Voice: 'Leda',
-    speaker1DefaultStyle: 'casual, witty young Indonesian storyteller',
-    speaker2DefaultStyle: 'calm, deadpan elderly grandmother',
+    speakers: TWO_SPEAKER_CONFIGS,
   });
 
   assert.equal(result.error, null);
@@ -105,13 +150,31 @@ test('buildTtsRequestPayload applies per-turn customStyle override over default 
   ]);
 });
 
+test('buildTtsRequestPayload sends all three speaker voice configs', () => {
+  const turns = parseTranscript(
+    'Speaker 1: Halo Nek! Speaker 2: Hai Cu. Speaker 3: Bapak ikut nimbrung ya.'
+  );
+
+  const result = buildTtsRequestPayload({ turns, speakers: THREE_SPEAKER_CONFIGS });
+
+  assert.equal(result.error, null);
+  assert.ok(result.payload);
+  assert.equal(result.payload.turns.length, 3);
+  assert.deepEqual(result.payload.turns[2].speechMetadata, {
+    speaker: 'Speaker 3',
+    style: 'calm, firm middle-aged father figure',
+  });
+  assert.deepEqual(result.payload.speakers, [
+    { speaker: 'Speaker 1', voiceName: 'Puck' },
+    { speaker: 'Speaker 2', voiceName: 'Leda' },
+    { speaker: 'Speaker 3', voiceName: 'Charon' },
+  ]);
+});
+
 test('buildTtsRequestPayload returns validation error when turns are empty', () => {
   const result = buildTtsRequestPayload({
     turns: [],
-    speaker1Voice: 'Puck',
-    speaker2Voice: 'Kore',
-    speaker1DefaultStyle: 'casual',
-    speaker2DefaultStyle: 'calm',
+    speakers: TWO_SPEAKER_CONFIGS,
   });
   assert.equal(result.payload, null);
   assert.ok(result.error);

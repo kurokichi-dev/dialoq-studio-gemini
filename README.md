@@ -62,8 +62,9 @@ bun run lint    # tsc --noEmit
 
 ## Batasan (Beta v0.1)
 
-- Hanya **2 speaker** (Speaker 1 & Speaker 2), satu file audio gabungan
-  untuk seluruh dialog — belum ada export per-turn.
+- **3 speaker** (Speaker 1, 2 & 3) dengan katalog **30 prebuilt voice**
+  Gemini yang dikelompokkan Perempuan / Laki-laki; satu file audio
+  gabungan untuk seluruh dialog — belum ada export per-turn.
 - Model hardcode `gemini-3.8-flash-tts`; belum ada pilihan model lain.
 - Belum ada batas panjang naskah di UI — naskah sangat panjang bisa gagal
   atau mahal; pecah dialog panjang jadi beberapa bagian.

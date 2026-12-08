@@ -25,8 +25,10 @@ const SAMPLE: StoredWorkspace = {
   transcript: 'Speaker 1: Halo Nek!',
   speaker1Voice: 'Puck',
   speaker2Voice: 'Leda',
+  speaker3Voice: 'Charon',
   speaker1Style: 'casual, witty young Indonesian storyteller',
   speaker2Style: 'calm, deadpan elderly grandmother',
+  speaker3Style: 'calm, firm middle-aged father figure',
 };
 
 test('saves and loads workspace round-trip', () => {

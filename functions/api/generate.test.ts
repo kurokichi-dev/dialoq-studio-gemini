@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   base64ToUint8Array,
+  buildSpeakerVoiceConfigs,
   ensureWavBytes,
   onRequestPost,
   uint8ArrayToBase64,
@@ -48,6 +49,40 @@ test('returns 400 when turns array is empty even with API key present', async ()
 
   const res = await onRequestPost(createContext(req));
   assert.equal(res.status, 400);
+});
+
+test('buildSpeakerVoiceConfigs maps three speakers generically with per-speaker defaults', () => {
+  const configs = buildSpeakerVoiceConfigs(
+    [
+      { speaker: 'Speaker 1', voiceName: 'Puck' },
+      { speaker: 'Speaker 2', voiceName: 'Leda' },
+      { speaker: 'Speaker 3', voiceName: 'Charon' },
+    ],
+    ['Speaker 1', 'Speaker 2', 'Speaker 3']
+  );
+
+  assert.deepEqual(configs, [
+    { speaker: 'Speaker 1', voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } } },
+    { speaker: 'Speaker 2', voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Leda' } } },
+    { speaker: 'Speaker 3', voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } } },
+  ]);
+});
+
+test('buildSpeakerVoiceConfigs only includes speakers used in turns and falls back to defaults', () => {
+  // Hanya Speaker 3 dipakai, tanpa voice yang dikirim -> default Charon
+  const configs = buildSpeakerVoiceConfigs([], ['Speaker 3']);
+  assert.deepEqual(configs, [
+    { speaker: 'Speaker 3', voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } } },
+  ]);
+
+  // Speaker 1 dipakai dengan voice custom, Speaker 3 tidak dipakai -> tidak dikirim
+  const partial = buildSpeakerVoiceConfigs(
+    [{ speaker: 'Speaker 1', voiceName: 'Zephyr' }],
+    ['Speaker 1']
+  );
+  assert.deepEqual(partial, [
+    { speaker: 'Speaker 1', voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Zephyr' } } },
+  ]);
 });
 
 test('ensureWavBytes preserves existing RIFF WAVE header and wraps raw PCM cleanly', () => {

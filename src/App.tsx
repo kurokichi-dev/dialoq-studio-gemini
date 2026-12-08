@@ -16,9 +16,12 @@ import {
   DEFAULT_SPEAKER_1_VOICE,
   DEFAULT_SPEAKER_2_STYLE,
   DEFAULT_SPEAKER_2_VOICE,
+  DEFAULT_SPEAKER_3_STYLE,
+  DEFAULT_SPEAKER_3_VOICE,
   parseTranscript,
   PREBUILT_VOICES,
   SAMPLE_TRANSCRIPT,
+  type SpeakerConfig,
   type SpeakerId,
 } from './utils/transcriptParser';
 import {
@@ -41,19 +44,38 @@ export default function App() {
   const [transcript, setTranscript] = useState<string>(
     storedWorkspace?.transcript ?? SAMPLE_TRANSCRIPT
   );
-  const [speaker1Voice, setSpeaker1Voice] = useState<string>(
-    storedVoice(storedWorkspace?.speaker1Voice ?? '', DEFAULT_SPEAKER_1_VOICE)
-  );
-  const [speaker2Voice, setSpeaker2Voice] = useState<string>(
-    storedVoice(storedWorkspace?.speaker2Voice ?? '', DEFAULT_SPEAKER_2_VOICE)
-  );
-  const [speaker1Style, setSpeaker1Style] = useState<string>(
-    storedStyle(storedWorkspace?.speaker1Style ?? '', DEFAULT_SPEAKER_1_STYLE)
-  );
-  const [speaker2Style, setSpeaker2Style] = useState<string>(
-    storedStyle(storedWorkspace?.speaker2Style ?? '', DEFAULT_SPEAKER_2_STYLE)
-  );
+  // Konfigurasi speaker disimpan sebagai array generik — nambah speaker
+  // ke-4 nanti tinggal tambah satu entri di sini.
+  const [speakers, setSpeakers] = useState<SpeakerConfig[]>([
+    {
+      speaker: 'Speaker 1',
+      voiceName: storedVoice(storedWorkspace?.speaker1Voice ?? '', DEFAULT_SPEAKER_1_VOICE),
+      defaultStyle: storedStyle(storedWorkspace?.speaker1Style ?? '', DEFAULT_SPEAKER_1_STYLE),
+    },
+    {
+      speaker: 'Speaker 2',
+      voiceName: storedVoice(storedWorkspace?.speaker2Voice ?? '', DEFAULT_SPEAKER_2_VOICE),
+      defaultStyle: storedStyle(storedWorkspace?.speaker2Style ?? '', DEFAULT_SPEAKER_2_STYLE),
+    },
+    {
+      speaker: 'Speaker 3',
+      voiceName: storedVoice(storedWorkspace?.speaker3Voice ?? '', DEFAULT_SPEAKER_3_VOICE),
+      defaultStyle: storedStyle(storedWorkspace?.speaker3Style ?? '', DEFAULT_SPEAKER_3_STYLE),
+    },
+  ]);
   const [customStyles, setCustomStyles] = useState<Record<string, string>>({});
+
+  const handleSpeakerVoiceChange = (speaker: SpeakerId, voice: string) => {
+    setSpeakers((prev) =>
+      prev.map((s) => (s.speaker === speaker ? { ...s, voiceName: voice } : s))
+    );
+  };
+
+  const handleSpeakerStyleChange = (speaker: SpeakerId, style: string) => {
+    setSpeakers((prev) =>
+      prev.map((s) => (s.speaker === speaker ? { ...s, defaultStyle: style } : s))
+    );
+  };
 
   const [apiKey, setApiKey] = useState<string>(() => loadStoredApiKey());
   const [isGenerating, setIsGenerating] = useState(false);
@@ -69,16 +91,19 @@ export default function App() {
   // saat halaman di-refresh.
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      const bySpeaker = new Map(speakers.map((s) => [s.speaker, s]));
       saveStoredWorkspace({
         transcript,
-        speaker1Voice,
-        speaker2Voice,
-        speaker1Style,
-        speaker2Style,
+        speaker1Voice: bySpeaker.get('Speaker 1')?.voiceName ?? '',
+        speaker2Voice: bySpeaker.get('Speaker 2')?.voiceName ?? '',
+        speaker3Voice: bySpeaker.get('Speaker 3')?.voiceName ?? '',
+        speaker1Style: bySpeaker.get('Speaker 1')?.defaultStyle ?? '',
+        speaker2Style: bySpeaker.get('Speaker 2')?.defaultStyle ?? '',
+        speaker3Style: bySpeaker.get('Speaker 3')?.defaultStyle ?? '',
       });
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [transcript, speaker1Voice, speaker2Voice, speaker1Style, speaker2Style]);
+  }, [transcript, speakers]);
 
   const parsedTurns = useMemo(
     () => parseTranscript(transcript, customStyles),
@@ -196,10 +221,7 @@ export default function App() {
 
     const { payload, error } = buildTtsRequestPayload({
       turns: parsedTurns,
-      speaker1Voice,
-      speaker2Voice,
-      speaker1DefaultStyle: speaker1Style,
-      speaker2DefaultStyle: speaker2Style,
+      speakers,
     });
 
     if (error || !payload) {
@@ -306,21 +328,17 @@ export default function App() {
             Multi-Speaker Text-to-Speech Generator
           </h1>
           <p className="text-sm text-slate-400 max-w-2xl leading-relaxed">
-            Paste naskah dialog <span className="text-slate-200">Speaker 1</span> dan{' '}
-            <span className="text-slate-200">Speaker 2</span> beserta vocal tags, atur karakter suara, lalu hasilkan audio WAV siap putar.
+            Paste naskah dialog <span className="text-slate-200">Speaker 1</span>,{' '}
+            <span className="text-slate-200">Speaker 2</span>, dan{' '}
+            <span className="text-slate-200">Speaker 3</span> beserta vocal tags, atur karakter suara, lalu hasilkan audio WAV siap putar.
           </p>
         </div>
 
         <div className="flex flex-col lg:flex-row items-start gap-6">
           <SpeakerSettingsPanel
-            speaker1Voice={speaker1Voice}
-            speaker2Voice={speaker2Voice}
-            speaker1Style={speaker1Style}
-            speaker2Style={speaker2Style}
-            onSpeaker1VoiceChange={setSpeaker1Voice}
-            onSpeaker2VoiceChange={setSpeaker2Voice}
-            onSpeaker1StyleChange={setSpeaker1Style}
-            onSpeaker2StyleChange={setSpeaker2Style}
+            speakers={speakers}
+            onSpeakerVoiceChange={handleSpeakerVoiceChange}
+            onSpeakerStyleChange={handleSpeakerStyleChange}
             onInsertVocalTag={handleInsertVocalTag}
             onInsertSpeakerLabel={handleInsertSpeakerLabel}
           />
@@ -375,10 +393,7 @@ export default function App() {
               ) : (
                 <ParsedTurnsPanel
                   turns={parsedTurns}
-                  speaker1DefaultStyle={speaker1Style}
-                  speaker2DefaultStyle={speaker2Style}
-                  speaker1Voice={speaker1Voice}
-                  speaker2Voice={speaker2Voice}
+                  speakers={speakers}
                   onUpdateTurnStyle={handleUpdateTurnStyle}
                   onResetTurnStyle={handleResetTurnStyle}
                   onSwitchToEditor={() => setActiveTab('editor')}

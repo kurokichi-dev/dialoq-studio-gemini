@@ -14,8 +14,10 @@ export interface StoredWorkspace {
   transcript: string;
   speaker1Voice: string;
   speaker2Voice: string;
+  speaker3Voice: string;
   speaker1Style: string;
   speaker2Style: string;
+  speaker3Style: string;
 }
 
 type WorkspaceStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -39,10 +41,14 @@ export function loadStoredWorkspace(
         typeof parsed.speaker1Voice === 'string' ? parsed.speaker1Voice : '',
       speaker2Voice:
         typeof parsed.speaker2Voice === 'string' ? parsed.speaker2Voice : '',
+      speaker3Voice:
+        typeof parsed.speaker3Voice === 'string' ? parsed.speaker3Voice : '',
       speaker1Style:
         typeof parsed.speaker1Style === 'string' ? parsed.speaker1Style : '',
       speaker2Style:
         typeof parsed.speaker2Style === 'string' ? parsed.speaker2Style : '',
+      speaker3Style:
+        typeof parsed.speaker3Style === 'string' ? parsed.speaker3Style : '',
     };
   } catch {
     // JSON rusak / storage tidak bisa dibaca: mulai dari kondisi awal.

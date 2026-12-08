@@ -1,31 +1,65 @@
 import {
   PREBUILT_VOICES,
   VOCAL_TAGS,
+  type SpeakerConfig,
   type SpeakerId,
+  type VoiceGender,
 } from '../utils/transcriptParser';
 
 interface SpeakerSettingsPanelProps {
-  speaker1Voice: string;
-  speaker2Voice: string;
-  speaker1Style: string;
-  speaker2Style: string;
-  onSpeaker1VoiceChange: (voice: string) => void;
-  onSpeaker2VoiceChange: (voice: string) => void;
-  onSpeaker1StyleChange: (style: string) => void;
-  onSpeaker2StyleChange: (style: string) => void;
+  speakers: SpeakerConfig[];
+  onSpeakerVoiceChange: (speaker: SpeakerId, voice: string) => void;
+  onSpeakerStyleChange: (speaker: SpeakerId, style: string) => void;
   onInsertVocalTag: (tag: string) => void;
   onInsertSpeakerLabel: (speaker: SpeakerId) => void;
 }
 
+const SPEAKER_ACCENT: Record<SpeakerId, { heading: string; hover: string }> = {
+  'Speaker 1': { heading: 'text-sky-400', hover: 'hover:text-sky-300' },
+  'Speaker 2': { heading: 'text-amber-400', hover: 'hover:text-amber-300' },
+  'Speaker 3': { heading: 'text-emerald-400', hover: 'hover:text-emerald-300' },
+};
+
+const GENDER_GROUPS: Array<{ gender: VoiceGender; label: string }> = [
+  { gender: 'female', label: 'Perempuan' },
+  { gender: 'male', label: 'Laki-laki' },
+];
+
+function VoiceSelect({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  onChange: (voice: string) => void;
+}) {
+  return (
+    <select
+      id={id}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#0B0F17] text-slate-100 border border-slate-700/80 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus:border-sky-400 transition-colors"
+    >
+      {GENDER_GROUPS.map((group) => (
+        <optgroup key={group.gender} label={group.label}>
+          {PREBUILT_VOICES.filter((voice) => voice.gender === group.gender).map(
+            (voice) => (
+              <option key={voice.name} value={voice.name}>
+                {voice.name} — {voice.tone}
+              </option>
+            )
+          )}
+        </optgroup>
+      ))}
+    </select>
+  );
+}
+
 export function SpeakerSettingsPanel({
-  speaker1Voice,
-  speaker2Voice,
-  speaker1Style,
-  speaker2Style,
-  onSpeaker1VoiceChange,
-  onSpeaker2VoiceChange,
-  onSpeaker1StyleChange,
-  onSpeaker2StyleChange,
+  speakers,
+  onSpeakerVoiceChange,
+  onSpeakerStyleChange,
   onInsertVocalTag,
   onInsertSpeakerLabel,
 }: SpeakerSettingsPanelProps) {
@@ -40,116 +74,68 @@ export function SpeakerSettingsPanel({
         </h2>
         <p className="mt-1 text-xs text-slate-400 leading-relaxed">
           Pilih prebuilt voice dan gaya bicara default untuk masing-masing pembicara.
+          Suara dikelompokkan Perempuan / Laki-laki.
         </p>
       </div>
 
-      {/* Speaker 1 Config */}
-      <section aria-labelledby="speaker-1-heading" className="pt-4 border-t border-slate-800/80 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3 id="speaker-1-heading" className="text-sm font-semibold text-sky-400">
-            Speaker 1
-          </h3>
-          <button
-            type="button"
-            onClick={() => onInsertSpeakerLabel('Speaker 1')}
-            className="min-h-[32px] text-xs font-medium text-slate-300 hover:text-sky-300 transition-colors px-2.5 py-1 rounded bg-slate-800/70 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+      {speakers.map((config, idx) => {
+        const speakerNumber = idx + 1;
+        const accent = SPEAKER_ACCENT[config.speaker];
+        return (
+          <section
+            key={config.speaker}
+            aria-labelledby={`speaker-${speakerNumber}-heading`}
+            className="pt-4 border-t border-slate-800/80 space-y-3"
           >
-            + Sisipkan Label
-          </button>
-        </div>
+            <div className="flex items-center justify-between gap-2">
+              <h3
+                id={`speaker-${speakerNumber}-heading`}
+                className={`text-sm font-semibold ${accent.heading}`}
+              >
+                {config.speaker}
+              </h3>
+              <button
+                type="button"
+                onClick={() => onInsertSpeakerLabel(config.speaker)}
+                className={`min-h-[32px] text-xs font-medium text-slate-300 ${accent.hover} transition-colors px-2.5 py-1 rounded bg-slate-800/70 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer`}
+              >
+                + Sisipkan Label
+              </button>
+            </div>
 
-        <div className="space-y-1.5">
-          <label
-            htmlFor="speaker-1-voice"
-            className="block text-xs font-medium text-slate-300"
-          >
-            Prebuilt Voice
-          </label>
-          <select
-            id="speaker-1-voice"
-            value={speaker1Voice}
-            onChange={(e) => onSpeaker1VoiceChange(e.target.value)}
-            className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#0B0F17] text-slate-100 border border-slate-700/80 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus:border-sky-400 transition-colors"
-          >
-            {PREBUILT_VOICES.map((voice) => (
-              <option key={voice.name} value={voice.name}>
-                {voice.name} — {voice.tone}
-              </option>
-            ))}
-          </select>
-        </div>
+            <div className="space-y-1.5">
+              <label
+                htmlFor={`speaker-${speakerNumber}-voice`}
+                className="block text-xs font-medium text-slate-300"
+              >
+                Prebuilt Voice
+              </label>
+              <VoiceSelect
+                id={`speaker-${speakerNumber}-voice`}
+                value={config.voiceName}
+                onChange={(voice) => onSpeakerVoiceChange(config.speaker, voice)}
+              />
+            </div>
 
-        <div className="space-y-1.5">
-          <label
-            htmlFor="speaker-1-style"
-            className="block text-xs font-medium text-slate-300"
-          >
-            Style Default
-          </label>
-          <input
-            id="speaker-1-style"
-            type="text"
-            value={speaker1Style}
-            onChange={(e) => onSpeaker1StyleChange(e.target.value)}
-            placeholder="casual, witty young Indonesian storyteller"
-            className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#0B0F17] text-slate-100 placeholder:text-slate-500 border border-slate-700/80 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus:border-sky-400 transition-colors"
-          />
-        </div>
-      </section>
-
-      {/* Speaker 2 Config */}
-      <section aria-labelledby="speaker-2-heading" className="pt-4 border-t border-slate-800/80 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3 id="speaker-2-heading" className="text-sm font-semibold text-amber-400">
-            Speaker 2
-          </h3>
-          <button
-            type="button"
-            onClick={() => onInsertSpeakerLabel('Speaker 2')}
-            className="min-h-[32px] text-xs font-medium text-slate-300 hover:text-amber-300 transition-colors px-2.5 py-1 rounded bg-slate-800/70 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            + Sisipkan Label
-          </button>
-        </div>
-
-        <div className="space-y-1.5">
-          <label
-            htmlFor="speaker-2-voice"
-            className="block text-xs font-medium text-slate-300"
-          >
-            Prebuilt Voice
-          </label>
-          <select
-            id="speaker-2-voice"
-            value={speaker2Voice}
-            onChange={(e) => onSpeaker2VoiceChange(e.target.value)}
-            className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#0B0F17] text-slate-100 border border-slate-700/80 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus:border-sky-400 transition-colors"
-          >
-            {PREBUILT_VOICES.map((voice) => (
-              <option key={voice.name} value={voice.name}>
-                {voice.name} — {voice.tone}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="space-y-1.5">
-          <label
-            htmlFor="speaker-2-style"
-            className="block text-xs font-medium text-slate-300"
-          >
-            Style Default
-          </label>
-          <input
-            id="speaker-2-style"
-            type="text"
-            value={speaker2Style}
-            onChange={(e) => onSpeaker2StyleChange(e.target.value)}
-            placeholder="calm, deadpan elderly grandmother"
-            className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#0B0F17] text-slate-100 placeholder:text-slate-500 border border-slate-700/80 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus:border-sky-400 transition-colors"
-          />
-        </div>
-      </section>
+            <div className="space-y-1.5">
+              <label
+                htmlFor={`speaker-${speakerNumber}-style`}
+                className="block text-xs font-medium text-slate-300"
+              >
+                Style Default
+              </label>
+              <input
+                id={`speaker-${speakerNumber}-style`}
+                type="text"
+                value={config.defaultStyle}
+                onChange={(e) => onSpeakerStyleChange(config.speaker, e.target.value)}
+                placeholder={config.defaultStyle}
+                className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#0B0F17] text-slate-100 placeholder:text-slate-500 border border-slate-700/80 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus:border-sky-400 transition-colors"
+              />
+            </div>
+          </section>
+        );
+      })}
 
       {/* Vocal Tags Quick Insert */}
       <section aria-labelledby="vocal-tags-heading" className="pt-4 border-t border-slate-800/80 space-y-2.5">

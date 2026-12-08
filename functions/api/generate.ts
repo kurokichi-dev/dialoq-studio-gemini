@@ -21,16 +21,24 @@ export type PagesFunction<
   Data = Record<string, unknown>,
 > = (context: EventContext<Env, P, Data>) => Response | Promise<Response>;
 
+type SpeakerId = 'Speaker 1' | 'Speaker 2' | 'Speaker 3';
+
+const SPEAKER_DEFAULT_VOICES: Record<SpeakerId, string> = {
+  'Speaker 1': 'Puck',
+  'Speaker 2': 'Leda',
+  'Speaker 3': 'Charon',
+};
+
 interface IncomingTurn {
   text: string;
   speechMetadata: {
-    speaker: 'Speaker 1' | 'Speaker 2';
+    speaker: SpeakerId;
     style?: string;
   };
 }
 
 interface IncomingSpeakerConfig {
-  speaker: 'Speaker 1' | 'Speaker 2';
+  speaker: SpeakerId;
   voiceName: string;
 }
 
@@ -38,6 +46,35 @@ interface TtsRequestBody {
   turns?: IncomingTurn[];
   speakers?: IncomingSpeakerConfig[];
   apiKey?: string;
+}
+
+/**
+ * Membangun `speakerVoiceConfigs` untuk multiSpeakerVoiceConfig secara
+ * generik: hanya speaker yang benar-benar muncul di turn yang dikirim,
+ * dengan voice pilihan user atau default per speaker. Nambah speaker ke-4
+ * nanti tinggal tambah entri di SPEAKER_DEFAULT_VOICES.
+ */
+export function buildSpeakerVoiceConfigs(
+  speakers: IncomingSpeakerConfig[],
+  usedSpeakers: SpeakerId[]
+): Array<{
+  speaker: SpeakerId;
+  voiceConfig: { prebuiltVoiceConfig: { voiceName: string } };
+}> {
+  const voiceBySpeaker = new Map<SpeakerId, string>(
+    speakers
+      .filter((s) => s && typeof s.voiceName === 'string' && s.voiceName.trim())
+      .map((s) => [s.speaker, s.voiceName.trim()])
+  );
+
+  return usedSpeakers.map((speaker) => ({
+    speaker,
+    voiceConfig: {
+      prebuiltVoiceConfig: {
+        voiceName: voiceBySpeaker.get(speaker) ?? SPEAKER_DEFAULT_VOICES[speaker],
+      },
+    },
+  }));
 }
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -177,7 +214,7 @@ export const onRequestPost: PagesFunction = async (context) => {
 
     if (turns.length === 0) {
       return jsonResponse(
-        { error: 'Minimal satu baris dialog Speaker 1 atau Speaker 2 diperlukan.' },
+        { error: 'Minimal satu baris dialog Speaker 1, Speaker 2, atau Speaker 3 diperlukan.' },
         400
       );
     }
@@ -189,7 +226,8 @@ export const onRequestPost: PagesFunction = async (context) => {
           typeof turn.text === 'string' &&
           turn.text.trim().length > 0 &&
           (turn.speechMetadata?.speaker === 'Speaker 1' ||
-            turn.speechMetadata?.speaker === 'Speaker 2')
+            turn.speechMetadata?.speaker === 'Speaker 2' ||
+            turn.speechMetadata?.speaker === 'Speaker 3')
       )
       .map((turn) => ({
         text: turn.text.trim(),
@@ -209,10 +247,10 @@ export const onRequestPost: PagesFunction = async (context) => {
       );
     }
 
-    const speaker1Voice =
-      speakers.find((s) => s.speaker === 'Speaker 1')?.voiceName?.trim() || 'Puck';
-    const speaker2Voice =
-      speakers.find((s) => s.speaker === 'Speaker 2')?.voiceName?.trim() || 'Leda';
+    const usedSpeakers = Array.from(
+      new Set(sanitizedTurns.map((t) => t.speechMetadata.speaker))
+    );
+    const speakerVoiceConfigs = buildSpeakerVoiceConfigs(speakers, usedSpeakers);
 
     const response = await ttsAi.models.generateContent({
       model: 'gemini-3.8-flash-tts',
@@ -226,20 +264,7 @@ export const onRequestPost: PagesFunction = async (context) => {
         responseModalities: ['AUDIO'],
         speechConfig: {
           multiSpeakerVoiceConfig: {
-            speakerVoiceConfigs: [
-              {
-                speaker: 'Speaker 1',
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: speaker1Voice },
-                },
-              },
-              {
-                speaker: 'Speaker 2',
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: speaker2Voice },
-                },
-              },
-            ],
+            speakerVoiceConfigs,
           },
         },
       },
