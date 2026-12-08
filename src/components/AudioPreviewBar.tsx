@@ -1,0 +1,192 @@
+import { Download, Loader2, Pause, Play, Volume2, AlertCircle } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { formatTime } from '../utils/audioUtils';
+
+interface AudioPreviewBarProps {
+  isGenerating: boolean;
+  canGenerate: boolean;
+  hasApiKey: boolean;
+  audioUrl: string | null;
+  errorMessage: string | null;
+  lastTurnCount: number | null;
+  onGenerate: () => void;
+}
+
+export function AudioPreviewBar({
+  isGenerating,
+  canGenerate,
+  hasApiKey,
+  audioUrl,
+  errorMessage,
+  lastTurnCount,
+  onGenerate,
+}: AudioPreviewBarProps) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+
+  useEffect(() => {
+    setIsPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+  }, [audioUrl]);
+
+  const handleTogglePlay = async () => {
+    const audio = audioRef.current;
+    if (!audio || !audioUrl) return;
+
+    if (isPlaying) {
+      audio.pause();
+      setIsPlaying(false);
+    } else {
+      try {
+        await audio.play();
+        setIsPlaying(true);
+      } catch {
+        setIsPlaying(false);
+      }
+    }
+  };
+
+  const handleSeek = (nextTime: number) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.currentTime = nextTime;
+    setCurrentTime(nextTime);
+  };
+
+  return (
+    <section
+      aria-label="Preview dan Export Audio"
+      className="bg-[#111827] border border-slate-800/90 rounded-xl p-5 space-y-4"
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <h2 className="text-sm font-semibold text-slate-100">
+            Generate &amp; Preview Audio
+          </h2>
+          <p className="text-xs text-slate-400">
+            Model: gemini-3.8-flash-tts · Format output: 24 kHz 16-bit WAV
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onGenerate}
+          disabled={isGenerating || !canGenerate || !hasApiKey}
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          {isGenerating ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              Membuat Audio...
+            </>
+          ) : (
+            <>
+              <Volume2 className="w-4 h-4" aria-hidden="true" />
+              Generate Audio
+            </>
+          )}
+        </button>
+      </div>
+
+      {!hasApiKey && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 p-3 text-xs text-amber-200 bg-amber-950/30 border border-amber-800/50 rounded-lg"
+        >
+          <span>
+            Masukkan <strong>Gemini API Key</strong> Anda di bilah atas sebelum menekan Generate Audio.
+          </span>
+          <a
+            href="https://aistudio.google.com/apikey"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-sky-300 hover:text-sky-200 underline underline-offset-2 whitespace-nowrap shrink-0"
+          >
+            Buat API Key
+          </a>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 p-3.5 text-xs text-rose-200 bg-rose-950/40 border border-rose-800/70 rounded-lg"
+        >
+          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <span className="leading-relaxed">{errorMessage}</span>
+        </div>
+      )}
+
+      {audioUrl && (
+        <div
+          data-testid="audio-player-container"
+          className="pt-4 border-t border-slate-800/80 flex flex-col md:flex-row md:items-center gap-4"
+        >
+          <audio
+            ref={audioRef}
+            src={audioUrl}
+            preload="metadata"
+            onLoadedMetadata={(e) => {
+              const dur = e.currentTarget.duration;
+              if (Number.isFinite(dur)) setDuration(dur);
+            }}
+            onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+            onEnded={() => {
+              setIsPlaying(false);
+              setCurrentTime(0);
+            }}
+            className="sr-only"
+          />
+
+          <div className="flex items-center gap-3 flex-1 min-w-0">
+            <button
+              type="button"
+              onClick={handleTogglePlay}
+              aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
+              className="inline-flex items-center justify-center w-11 h-11 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition-colors shrink-0 cursor-pointer"
+            >
+              {isPlaying ? (
+                <Pause className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <Play className="w-4 h-4 ml-0.5" aria-hidden="true" />
+              )}
+            </button>
+
+            <div className="flex-1 min-w-0 space-y-1">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-slate-300 font-medium truncate">
+                  Hasil Suara Multi-Speaker{lastTurnCount ? ` · ${lastTurnCount} turns` : ''}
+                </span>
+                <span className="font-mono tabular-nums text-slate-400 shrink-0">
+                  {formatTime(currentTime)} / {formatTime(duration)}
+                </span>
+              </div>
+              <input
+                type="range"
+                aria-label="Progress pemutaran audio"
+                min={0}
+                max={duration > 0 ? duration : 1}
+                step={0.05}
+                value={Math.min(currentTime, duration > 0 ? duration : 1)}
+                onChange={(e) => handleSeek(Number(e.target.value))}
+                className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-sky-400"
+              />
+            </div>
+          </div>
+
+          <a
+            href={audioUrl}
+            download="dialoq-tts-output.wav"
+            className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Download className="w-4 h-4 text-sky-400" aria-hidden="true" />
+            Download .WAV
+          </a>
+        </div>
+      )}
+    </section>
+  );
+}

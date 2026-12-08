@@ -1,0 +1,358 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ApiKeyBar } from './components/ApiKeyBar';
+import { AudioPreviewBar } from './components/AudioPreviewBar';
+import { ParsedTurnsPanel } from './components/ParsedTurnsPanel';
+import { SpeakerSettingsPanel } from './components/SpeakerSettingsPanel';
+import { TranscriptEditor } from './components/TranscriptEditor';
+import {
+  clearStoredApiKey,
+  loadStoredApiKey,
+  saveStoredApiKey,
+} from './utils/apiKeyUtils';
+import { base64ToAudioBlob } from './utils/audioUtils';
+import {
+  buildTtsRequestPayload,
+  DEFAULT_SPEAKER_1_STYLE,
+  DEFAULT_SPEAKER_1_VOICE,
+  DEFAULT_SPEAKER_2_STYLE,
+  DEFAULT_SPEAKER_2_VOICE,
+  parseTranscript,
+  SAMPLE_TRANSCRIPT,
+  type SpeakerId,
+} from './utils/transcriptParser';
+
+type WorkspaceTab = 'editor' | 'turns';
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('editor');
+  const [transcript, setTranscript] = useState<string>(SAMPLE_TRANSCRIPT);
+  const [speaker1Voice, setSpeaker1Voice] = useState<string>(DEFAULT_SPEAKER_1_VOICE);
+  const [speaker2Voice, setSpeaker2Voice] = useState<string>(DEFAULT_SPEAKER_2_VOICE);
+  const [speaker1Style, setSpeaker1Style] = useState<string>(DEFAULT_SPEAKER_1_STYLE);
+  const [speaker2Style, setSpeaker2Style] = useState<string>(DEFAULT_SPEAKER_2_STYLE);
+  const [customStyles, setCustomStyles] = useState<Record<string, string>>({});
+
+  const [apiKey, setApiKey] = useState<string>(() => loadStoredApiKey());
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [lastTurnCount, setLastTurnCount] = useState<number | null>(null);
+
+  const hasApiKey = apiKey.trim().length > 0;
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const parsedTurns = useMemo(
+    () => parseTranscript(transcript, customStyles),
+    [transcript, customStyles]
+  );
+
+  // Clean up object URLs to prevent memory leaks
+  useEffect(() => {
+    return () => {
+      if (audioUrl) {
+        URL.revokeObjectURL(audioUrl);
+      }
+    };
+  }, [audioUrl]);
+
+  const insertAtCursor = (snippet: string) => {
+    setActiveTab('editor');
+    const textarea = textareaRef.current;
+
+    if (!textarea) {
+      setTranscript((prev) => (prev ? `${prev}${prev.endsWith(' ') || prev.endsWith('\n') ? '' : ' '}${snippet}` : snippet));
+      return;
+    }
+
+    const start = textarea.selectionStart ?? transcript.length;
+    const end = textarea.selectionEnd ?? transcript.length;
+    const before = transcript.slice(0, start);
+    const after = transcript.slice(end);
+    const needsLeadingSpace = before.length > 0 && !/[\s\n]$/.test(before);
+    const needsTrailingSpace = after.length > 0 && !/^[\s\n]/.test(after);
+    const inserted = `${needsLeadingSpace ? ' ' : ''}${snippet}${needsTrailingSpace ? ' ' : ''}`;
+    const nextValue = `${before}${inserted}${after}`;
+    setTranscript(nextValue);
+
+    requestAnimationFrame(() => {
+      textarea.focus();
+      const nextCursor = start + inserted.length;
+      textarea.setSelectionRange(nextCursor, nextCursor);
+    });
+  };
+
+  const handleInsertVocalTag = (tag: string) => {
+    insertAtCursor(tag);
+  };
+
+  const handleInsertSpeakerLabel = (speaker: SpeakerId) => {
+    const prefix = transcript.trim().length === 0 ? `${speaker}: ` : `\n${speaker}: `;
+    setActiveTab('editor');
+    const textarea = textareaRef.current;
+    if (!textarea) {
+      setTranscript((prev) => `${prev}${prefix}`);
+      return;
+    }
+    const start = textarea.selectionStart ?? transcript.length;
+    const end = textarea.selectionEnd ?? transcript.length;
+    const nextValue = `${transcript.slice(0, start)}${prefix}${transcript.slice(end)}`;
+    setTranscript(nextValue);
+
+    requestAnimationFrame(() => {
+      textarea.focus();
+      const cursor = start + prefix.length;
+      textarea.setSelectionRange(cursor, cursor);
+    });
+  };
+
+  const handleLoadSample = () => {
+    setTranscript(SAMPLE_TRANSCRIPT);
+    setCustomStyles({});
+    setErrorMessage(null);
+  };
+
+  const handleClear = () => {
+    setTranscript('');
+    setCustomStyles({});
+    setErrorMessage(null);
+  };
+
+  const handleUpdateTurnStyle = (turnId: string, style: string) => {
+    setCustomStyles((prev) => ({
+      ...prev,
+      [turnId]: style,
+    }));
+  };
+
+  const handleResetTurnStyle = (turnId: string) => {
+    setCustomStyles((prev) => {
+      const next = { ...prev };
+      delete next[turnId];
+      return next;
+    });
+  };
+
+  const handleApiKeyChange = (nextKey: string) => {
+    setApiKey(nextKey);
+    saveStoredApiKey(nextKey);
+    if (errorMessage) {
+      setErrorMessage(null);
+    }
+  };
+
+  const handleClearApiKey = () => {
+    setApiKey('');
+    clearStoredApiKey();
+    setErrorMessage(null);
+  };
+
+  const handleGenerateAudio = async () => {
+    setErrorMessage(null);
+
+    const trimmedKey = apiKey.trim();
+    if (!trimmedKey) {
+      setErrorMessage('Masukkan Gemini API key Anda di bilah atas terlebih dahulu.');
+      return;
+    }
+
+    const { payload, error } = buildTtsRequestPayload({
+      turns: parsedTurns,
+      speaker1Voice,
+      speaker2Voice,
+      speaker1DefaultStyle: speaker1Style,
+      speaker2DefaultStyle: speaker2Style,
+    });
+
+    if (error || !payload) {
+      setErrorMessage(error ?? 'Input transcript belum valid.');
+      return;
+    }
+
+    setIsGenerating(true);
+
+    try {
+      const response = await fetch('/api/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-gemini-api-key': trimmedKey,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = (await response.json()) as {
+        audioBase64?: string;
+        mimeType?: string;
+        turnCount?: number;
+        error?: string;
+      };
+
+      if (!response.ok || !data.audioBase64) {
+        setErrorMessage(
+          data.error || `Gagal menghasilkan audio (HTTP ${response.status}).`
+        );
+        return;
+      }
+
+      const blob = base64ToAudioBlob(data.audioBase64, data.mimeType || 'audio/wav');
+      const nextUrl = URL.createObjectURL(blob);
+
+      setAudioUrl((prevUrl) => {
+        if (prevUrl) URL.revokeObjectURL(prevUrl);
+        return nextUrl;
+      });
+      setLastTurnCount(data.turnCount ?? payload.turns.length);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Koneksi ke server gagal saat membuat audio.';
+      setErrorMessage(msg);
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#0B0F17] text-slate-100 flex flex-col">
+      {/* Responsive Top Header Bar with Gemini API Key Settings */}
+      <header className="border-b border-slate-800/90 bg-[#0B0F17]/95 backdrop-blur-sm">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-6">
+          <div className="flex items-center justify-between gap-4 shrink-0">
+            <a
+              href="/"
+              className="text-lg font-display font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
+            >
+              Dialoq Studio
+            </a>
+
+            <button
+              type="button"
+              onClick={handleLoadSample}
+              className="md:hidden min-h-[36px] px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Load Sample Template
+            </button>
+          </div>
+
+          <ApiKeyBar
+            apiKey={apiKey}
+            onApiKeyChange={handleApiKeyChange}
+            onClearApiKey={handleClearApiKey}
+          />
+
+          <div className="hidden md:flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={handleLoadSample}
+              className="min-h-[38px] px-4 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Load Sample Template
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Responsive Workspace */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+        <div className="mb-6 flex flex-col gap-1.5">
+          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-slate-100 text-balance">
+            Multi-Speaker Text-to-Speech Generator
+          </h1>
+          <p className="text-sm text-slate-400 max-w-2xl leading-relaxed">
+            Paste naskah dialog <span className="text-slate-200">Speaker 1</span> dan{' '}
+            <span className="text-slate-200">Speaker 2</span> beserta vocal tags, atur karakter suara, lalu hasilkan audio WAV siap putar.
+          </p>
+        </div>
+
+        <div className="flex flex-col lg:flex-row items-start gap-6">
+          <SpeakerSettingsPanel
+            speaker1Voice={speaker1Voice}
+            speaker2Voice={speaker2Voice}
+            speaker1Style={speaker1Style}
+            speaker2Style={speaker2Style}
+            onSpeaker1VoiceChange={setSpeaker1Voice}
+            onSpeaker2VoiceChange={setSpeaker2Voice}
+            onSpeaker1StyleChange={setSpeaker1Style}
+            onSpeaker2StyleChange={setSpeaker2Style}
+            onInsertVocalTag={handleInsertVocalTag}
+            onInsertSpeakerLabel={handleInsertSpeakerLabel}
+          />
+
+          <div className="flex-1 w-full min-w-0 flex flex-col gap-6">
+            {/* Workspace Tabs & Content Container */}
+            <section
+              aria-label="Area Kerja Script dan Parsing"
+              className="bg-[#111827] border border-slate-800/90 rounded-xl p-5 space-y-5"
+            >
+              <div
+                role="tablist"
+                aria-label="Mode Tampilan Naskah"
+                className="inline-flex items-center gap-1 p-1 bg-[#0B0F17] border border-slate-800 rounded-lg"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'editor'}
+                  onClick={() => setActiveTab('editor')}
+                  className={`min-h-[36px] px-4 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    activeTab === 'editor'
+                      ? 'bg-slate-800 text-slate-100'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Transcript Editor
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'turns'}
+                  onClick={() => setActiveTab('turns')}
+                  className={`min-h-[36px] px-4 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
+                    activeTab === 'turns'
+                      ? 'bg-slate-800 text-slate-100'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Parsed Turns ({parsedTurns.length})
+                </button>
+              </div>
+
+              {activeTab === 'editor' ? (
+                <TranscriptEditor
+                  transcript={transcript}
+                  onChange={setTranscript}
+                  onClear={handleClear}
+                  parsedCount={parsedTurns.length}
+                  textareaRef={textareaRef}
+                />
+              ) : (
+                <ParsedTurnsPanel
+                  turns={parsedTurns}
+                  speaker1DefaultStyle={speaker1Style}
+                  speaker2DefaultStyle={speaker2Style}
+                  speaker1Voice={speaker1Voice}
+                  speaker2Voice={speaker2Voice}
+                  onUpdateTurnStyle={handleUpdateTurnStyle}
+                  onResetTurnStyle={handleResetTurnStyle}
+                  onSwitchToEditor={() => setActiveTab('editor')}
+                  onLoadSample={handleLoadSample}
+                />
+              )}
+            </section>
+
+            <AudioPreviewBar
+              isGenerating={isGenerating}
+              canGenerate={parsedTurns.length > 0}
+              hasApiKey={hasApiKey}
+              audioUrl={audioUrl}
+              errorMessage={errorMessage}
+              lastTurnCount={lastTurnCount}
+              onGenerate={handleGenerateAudio}
+            />
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}

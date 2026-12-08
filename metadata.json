@@ -1,0 +1,6 @@
+{
+  "name": "Dialoq Studio",
+  "description": "Multi-speaker Text-to-Speech studio powered by Gemini 3.8 Flash TTS with smart transcript parsing, vocal tags, per-turn style direction, and WAV export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
