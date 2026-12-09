@@ -35,7 +35,7 @@ export function TranscriptEditor({
             type="button"
             onClick={onClear}
             aria-label="Bersihkan transcript"
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-rose-300 bg-transparent hover:bg-slate-800/60 border border-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-rose-300 bg-transparent hover:bg-slate-800/60 border border-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
           >
             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             Bersihkan

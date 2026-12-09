@@ -6,3 +6,7 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Decoded binary assets (derived from assets-src/*.b64 at build time)
+public/logo.webp
+public/favicon.png

@@ -1,3 +1,4 @@
+import { ExternalLink } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiKeyBar } from './components/ApiKeyBar';
 import { AudioPreviewBar } from './components/AudioPreviewBar';
@@ -325,15 +326,27 @@ export default function App() {
           <div className="flex items-center justify-between gap-4 shrink-0">
             <a
               href="/"
-              className="text-lg font-display font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
+              className="flex items-center gap-2.5 shrink-0 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
             >
-              Dialoq Studio
+              <img
+                src="/logo.webp"
+                alt="Logo Dialoq Studio"
+                width={36}
+                height={36}
+                className="w-9 h-9 rounded-lg ring-1 ring-white/10 shrink-0"
+              />
+              <span className="text-lg font-display font-bold tracking-tight text-slate-100 whitespace-nowrap">
+                Dialoq Studio
+              </span>
+              <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-amber-300 bg-amber-400/10 border border-amber-400/30 rounded">
+                BETA
+              </span>
             </a>
 
             <button
               type="button"
               onClick={handleLoadSample}
-              className="md:hidden min-h-[36px] px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="md:hidden min-h-[44px] px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
             >
               Load Sample Template
             </button>
@@ -349,7 +362,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleLoadSample}
-              className="min-h-[38px] px-4 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[38px] px-4 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
             >
               Load Sample Template
             </button>
@@ -456,8 +469,21 @@ export default function App() {
 
       <footer className="border-t border-slate-800/90 py-5">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-1.5 text-xs text-slate-500">
-          <span>Dialoq Studio — Multi-Speaker TTS · Gemini 3.8 Flash</span>
-          <span>API key milikmu tersimpan lokal di browser, tidak pernah dikirim ke server kami.</span>
+          <span>
+            Dialoq Studio v0.1.0 Beta — Multi-Speaker TTS · Gemini 3.8 Flash
+          </span>
+          <span className="flex items-center gap-3">
+            <span>API key milikmu tersimpan lokal di browser, tidak pernah dikirim ke server kami.</span>
+            <a
+              href="https://github.com/kurokichi-dev/dialoq-studio-gemini"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-slate-400 hover:text-slate-200 transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded"
+            >
+              GitHub
+              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+            </a>
+          </span>
         </div>
       </footer>
     </div>

@@ -57,7 +57,7 @@ export function ParsedTurnsPanel({
           <button
             type="button"
             onClick={onLoadSample}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
           >
             <FileText className="w-3.5 h-3.5" aria-hidden="true" />
             Load Sample Template
@@ -65,7 +65,7 @@ export function ParsedTurnsPanel({
           <button
             type="button"
             onClick={onSwitchToEditor}
-            className="min-h-[40px] px-4 py-2 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[40px] px-4 py-2 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
           >
             Kembali ke Editor
           </button>
@@ -123,7 +123,7 @@ export function ParsedTurnsPanel({
                   <button
                     type="button"
                     onClick={() => onResetTurnStyle(turn.id)}
-                    className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded"
                   >
                     <RotateCcw className="w-3 h-3" aria-hidden="true" />
                     Reset ke default

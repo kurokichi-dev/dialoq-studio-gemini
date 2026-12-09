@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
+    "predev": "node scripts/decode-assets.mjs",
     "build": "vite build",
+    "prebuild": "node scripts/decode-assets.mjs",
     "preview": "vite preview --port=3000 --host=0.0.0.0",
     "pages:dev": "npx wrangler pages dev dist",
     "clean": "rm -rf dist",

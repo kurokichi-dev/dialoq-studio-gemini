@@ -37,7 +37,7 @@ export function ApiKeyBar({
             type="button"
             onClick={() => setShowKey((prev) => !prev)}
             aria-label={showKey ? 'Sembunyikan API Key' : 'Tampilkan API Key'}
-            className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] -mr-1 p-1.5 text-slate-400 hover:text-slate-200 transition-colors rounded shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] -mr-1 p-1.5 text-slate-400 hover:text-slate-200 transition-colors rounded shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
           >
             {showKey ? (
               <EyeOff className="w-4 h-4" aria-hidden="true" />
@@ -52,7 +52,7 @@ export function ApiKeyBar({
             type="button"
             onClick={onClearApiKey}
             disabled={!hasKey}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 min-h-[42px] px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-rose-300 disabled:text-slate-600 disabled:cursor-not-allowed bg-slate-900 hover:bg-slate-800 disabled:bg-slate-900/40 border border-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 min-h-[42px] px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-rose-300 disabled:text-slate-600 disabled:cursor-not-allowed bg-slate-900 hover:bg-slate-800 disabled:bg-slate-900/40 border border-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
             Clear Key
@@ -62,7 +62,7 @@ export function ApiKeyBar({
             href="https://aistudio.google.com/apikey"
             target="_blank"
             rel="noopener noreferrer"
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-1.5 text-xs font-medium text-sky-300 hover:text-sky-200 bg-slate-900/70 hover:bg-slate-800 border border-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-1.5 text-xs font-medium text-sky-300 hover:text-sky-200 bg-slate-900/70 hover:bg-slate-800 border border-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
           >
             Get API Key
             <ExternalLink className="w-3 h-3" aria-hidden="true" />

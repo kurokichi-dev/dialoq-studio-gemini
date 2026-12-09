@@ -162,7 +162,7 @@ export function AudioPreviewBar({
               type="button"
               onClick={handleTogglePlay}
               aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
-              className="inline-flex items-center justify-center w-12 h-12 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition-colors shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center w-12 h-12 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
             >
               {isPlaying ? (
                 <Pause className="w-4 h-4" aria-hidden="true" />
@@ -196,7 +196,7 @@ export function AudioPreviewBar({
           <a
             href={audioUrl}
             download="dialoq-tts-output.wav"
-            className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
           >
             <Download className="w-4 h-4 text-sky-400" aria-hidden="true" />
             Download .WAV

@@ -97,7 +97,7 @@ export function SpeakerSettingsPanel({
               <button
                 type="button"
                 onClick={() => onInsertSpeakerLabel(config.speaker)}
-                className={`min-h-[32px] text-xs font-medium text-slate-300 ${accent.hover} transition-colors px-2.5 py-1 rounded bg-slate-800/70 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer`}
+                className={`min-h-[32px] text-xs font-medium text-slate-300 ${accent.hover} transition-colors px-2.5 py-1 rounded bg-slate-800/70 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400`}
               >
                 + Sisipkan Label
               </button>
@@ -154,7 +154,7 @@ export function SpeakerSettingsPanel({
               type="button"
               onClick={() => onInsertVocalTag(item.tag)}
               title={item.label}
-              className="min-h-[36px] px-2.5 py-1.5 text-xs font-mono text-slate-300 bg-[#0B0F17] hover:bg-slate-800 hover:text-sky-300 border border-slate-800 hover:border-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[36px] px-2.5 py-1.5 text-xs font-mono text-slate-300 bg-[#0B0F17] hover:bg-slate-800 hover:text-sky-300 border border-slate-800 hover:border-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
             >
               {item.tag}
             </button>
