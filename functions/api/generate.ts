@@ -1,4 +1,12 @@
 import { GoogleGenAI } from '@google/genai';
+import { PREBUILT_VOICES } from '../../src/utils/transcriptParser';
+
+/**
+ * CATATAN DEPLOY: `_worker.js` di luar repo (Direct Upload) adalah
+ * reimplementasi manual file ini. Setiap perubahan perilaku di sini
+ * (validasi voice, sanitasi error) WAJIB di-port ke `_worker.js` saat
+ * deploy, kalau tidak situs live dan fungsi ini akan berperilaku beda.
+ */
 
 export interface EventContext<
   Env = unknown,
@@ -98,6 +106,76 @@ function isInvalidKeyError(error: unknown): boolean {
   return /API_KEY_INVALID|API key not valid|invalid api key|UNAUTHENTICATED|PERMISSION_DENIED/i.test(
     message
   );
+}
+
+/**
+ * Katalog voice yang dikenal server — satu-satunya sumber kebenaran adalah
+ * PREBUILT_VOICES di src/utils/transcriptParser.ts (30 voice). Voice di
+ * luar katalog ditolak 400 sebelum request diteruskan ke Gemini, supaya
+ * typo / voice hasil karangan tidak lolos diam-diam.
+ */
+export function findUnknownVoice(
+  configs: Array<{
+    speaker: SpeakerId;
+    voiceConfig: { prebuiltVoiceConfig: { voiceName: string } };
+  }>
+): string | null {
+  const known = new Set(PREBUILT_VOICES.map((v) => v.name));
+  for (const config of configs) {
+    const name = config?.voiceConfig?.prebuiltVoiceConfig?.voiceName;
+    if (typeof name !== 'string' || !known.has(name)) {
+      return typeof name === 'string' ? name : '';
+    }
+  }
+  return null;
+}
+
+/**
+ * Memetakan error mentah dari layanan Gemini ke pesan generik yang aman
+ * dikirim ke client. Pesan asli Google TIDAK PERNAH diteruskan apa adanya —
+ * pesan itu bisa berisi detail internal, potongan key, atau teks yang
+ * membingungkan user. Klasifikasi key-invalid tetap ditangani terpisah
+ * (isInvalidKeyError) sebelum fungsi ini dipanggil.
+ */
+export function sanitizeUpstreamError(error: unknown): {
+  status: number;
+  message: string;
+} {
+  const errObj = error as { status?: number; message?: string };
+  const status =
+    typeof errObj?.status === 'number' && errObj.status >= 400 && errObj.status < 600
+      ? errObj.status
+      : 500;
+
+  switch (status) {
+    case 400:
+      return {
+        status,
+        message:
+          'Permintaan tidak valid. Periksa kembali naskah dan pengaturan voice, lalu coba lagi.',
+      };
+    case 404:
+      return {
+        status,
+        message: 'Model TTS tidak ditemukan di layanan Gemini. Coba lagi nanti.',
+      };
+    case 429:
+      return {
+        status,
+        message: 'Batas penggunaan API Gemini tercapai. Tunggu sebentar lalu coba lagi.',
+      };
+    default:
+      if (status >= 500) {
+        return {
+          status,
+          message: 'Layanan Gemini sedang bermasalah. Coba lagi beberapa saat lagi.',
+        };
+      }
+      return {
+        status,
+        message: 'Terjadi kesalahan saat memanggil layanan Gemini 3.8 Flash TTS.',
+      };
+  }
 }
 
 export function base64ToUint8Array(base64: string): Uint8Array {
@@ -252,6 +330,17 @@ export const onRequestPost: PagesFunction = async (context) => {
     );
     const speakerVoiceConfigs = buildSpeakerVoiceConfigs(speakers, usedSpeakers);
 
+    // Tolak voice di luar katalog 30 voice sebelum memanggil Gemini.
+    const unknownVoice = findUnknownVoice(speakerVoiceConfigs);
+    if (unknownVoice !== null) {
+      return jsonResponse(
+        {
+          error: `Voice "${unknownVoice}" tidak dikenal. Pilih voice dari katalog Dialoq Studio.`,
+        },
+        400
+      );
+    }
+
     const response = await ttsAi.models.generateContent({
       model: 'gemini-3.8-flash-tts',
       contents: [
@@ -297,8 +386,6 @@ export const onRequestPost: PagesFunction = async (context) => {
       byteLength: wavBytes.length,
     });
   } catch (error: unknown) {
-    const errObj = error as { status?: number; message?: string };
-
     if (isInvalidKeyError(error)) {
       return jsonResponse(
         {
@@ -309,13 +396,7 @@ export const onRequestPost: PagesFunction = async (context) => {
       );
     }
 
-    const status =
-      typeof errObj?.status === 'number' && errObj.status >= 400 && errObj.status < 600
-        ? errObj.status
-        : 500;
-    const message =
-      errObj?.message || 'Terjadi kesalahan saat memanggil layanan Gemini 3.8 Flash TTS.';
-
+    const { status, message } = sanitizeUpstreamError(error);
     return jsonResponse({ error: message }, status);
   }
 };

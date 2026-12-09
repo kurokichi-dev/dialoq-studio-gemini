@@ -1,4 +1,4 @@
-import { Download, Loader2, Pause, Play, Volume2, AlertCircle } from 'lucide-react';
+import { Download, Loader2, Pause, Play, Volume2, AlertCircle, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { formatTime } from '../utils/audioUtils';
 
@@ -10,6 +10,7 @@ interface AudioPreviewBarProps {
   errorMessage: string | null;
   lastTurnCount: number | null;
   onGenerate: () => void;
+  onCancel: () => void;
 }
 
 export function AudioPreviewBar({
@@ -20,6 +21,7 @@ export function AudioPreviewBar({
   errorMessage,
   lastTurnCount,
   onGenerate,
+  onCancel,
 }: AudioPreviewBarProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -71,24 +73,38 @@ export function AudioPreviewBar({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onGenerate}
-          disabled={isGenerating || !canGenerate || !hasApiKey}
-          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          {isGenerating ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-              Membuat Audio...
-            </>
-          ) : (
-            <>
-              <Volume2 className="w-4 h-4" aria-hidden="true" />
-              Generate Audio
-            </>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onGenerate}
+            disabled={isGenerating || !canGenerate || !hasApiKey}
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {isGenerating ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                Membuat Audio...
+              </>
+            ) : (
+              <>
+                <Volume2 className="w-4 h-4" aria-hidden="true" />
+                Generate Audio
+              </>
+            )}
+          </button>
+
+          {isGenerating && (
+            <button
+              type="button"
+              onClick={onCancel}
+              aria-label="Batalkan pembuatan audio"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+              Batal
+            </button>
           )}
-        </button>
+        </div>
       </div>
 
       {!hasApiKey && (

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   parseTranscript,
   buildTtsRequestPayload,
+  getTranscriptLimitError,
+  stableTurnId,
+  TRANSCRIPT_MAX_CHARS,
   PREBUILT_VOICES,
   SAMPLE_TRANSCRIPT,
   type SpeakerConfig,
@@ -121,7 +124,7 @@ test('returns empty array on empty or unlabeled input', () => {
 test('buildTtsRequestPayload applies per-turn customStyle override over default speaker style', () => {
   const turns = parseTranscript(
     'Speaker 1: Halo! Speaker 2: Hai. Speaker 1: Serius nih.',
-    { '2:Speaker 1': 'whispering, suspenseful' }
+    { [stableTurnId('Speaker 1', 'Serius nih.')]: 'whispering, suspenseful' }
   );
 
   const result = buildTtsRequestPayload({
@@ -169,6 +172,53 @@ test('buildTtsRequestPayload sends all three speaker voice configs', () => {
     { speaker: 'Speaker 2', voiceName: 'Leda' },
     { speaker: 'Speaker 3', voiceName: 'Charon' },
   ]);
+});
+
+test('customStyle follows turn content when transcript order changes (stable turn IDs)', () => {
+  const original = parseTranscript(
+    'Speaker 1: Halo! Speaker 2: Hai. Speaker 1: Serius nih.'
+  );
+  const target = original.find((t) => t.text === 'Serius nih.');
+  assert.ok(target);
+
+  const styles = { [target.id]: 'whispering, suspenseful' };
+  const reordered = parseTranscript(
+    'Speaker 1: Serius nih. Speaker 2: Hai. Speaker 1: Halo!',
+    styles
+  );
+
+  // ID stabil: turn yang sama teksnya punya ID yang sama di posisi mana pun
+  assert.equal(reordered[0].id, target.id);
+  assert.equal(reordered[0].text, 'Serius nih.');
+  assert.equal(reordered[0].customStyle, 'whispering, suspenseful');
+  // Style TIDAK pindah ke baris lain (dulu: ID berbasis index, style ikut index)
+  assert.equal(reordered[1].customStyle, '');
+  assert.equal(reordered[2].customStyle, '');
+});
+
+test('identical turns from the same speaker get distinct stable IDs', () => {
+  const turns = parseTranscript('Speaker 1: Halo! Speaker 1: Halo! Speaker 1: Halo!');
+  assert.equal(turns.length, 3);
+  assert.equal(new Set(turns.map((t) => t.id)).size, 3);
+  assert.equal(turns[0].id, stableTurnId('Speaker 1', 'Halo!'));
+  assert.equal(turns[1].id, stableTurnId('Speaker 1', 'Halo!', 1));
+  assert.equal(turns[2].id, stableTurnId('Speaker 1', 'Halo!', 2));
+
+  // Style per kemunculan tetap terpisah walau teksnya sama
+  const styled = parseTranscript('Speaker 1: Halo! Speaker 1: Halo!', {
+    [stableTurnId('Speaker 1', 'Halo!', 1)]: 'angry, shouting',
+  });
+  assert.equal(styled[0].customStyle, '');
+  assert.equal(styled[1].customStyle, 'angry, shouting');
+});
+
+test('getTranscriptLimitError allows exactly the limit and flags anything above', () => {
+  assert.equal(TRANSCRIPT_MAX_CHARS, 5000);
+  assert.equal(getTranscriptLimitError('x'.repeat(5000)), null);
+  const over = getTranscriptLimitError('x'.repeat(5001));
+  assert.ok(over);
+  assert.match(over, /5\.000/);
+  assert.match(over, /5\.001/);
 });
 
 test('buildTtsRequestPayload returns validation error when turns are empty', () => {

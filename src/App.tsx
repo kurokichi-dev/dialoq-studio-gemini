@@ -11,6 +11,10 @@ import {
 } from './utils/apiKeyUtils';
 import { base64ToAudioBlob } from './utils/audioUtils';
 import {
+  GENERATE_TIMEOUT_MS,
+  requestGenerateAudio,
+} from './utils/generateAudio';
+import {
   buildTtsRequestPayload,
   DEFAULT_SPEAKER_1_STYLE,
   DEFAULT_SPEAKER_1_VOICE,
@@ -18,6 +22,7 @@ import {
   DEFAULT_SPEAKER_2_VOICE,
   DEFAULT_SPEAKER_3_STYLE,
   DEFAULT_SPEAKER_3_VOICE,
+  getTranscriptLimitError,
   parseTranscript,
   PREBUILT_VOICES,
   SAMPLE_TRANSCRIPT,
@@ -82,6 +87,23 @@ export default function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [lastTurnCount, setLastTurnCount] = useState<number | null>(null);
+
+  // AbortController + timer untuk request generate yang sedang berjalan —
+  // tombol Batal dan timeout 120 detik sama-sama meng-abort fetch ini.
+  const generateAbortRef = useRef<AbortController | null>(null);
+  const generateTimeoutRef = useRef<number | null>(null);
+  const abortReasonRef = useRef<'user' | 'timeout' | null>(null);
+
+  // Bersihkan timer generate yang tertinggal bila komponen dilepas
+  // di tengah request (mis. navigasi) — jangan biarkan abort jalan liar.
+  useEffect(() => {
+    return () => {
+      if (generateTimeoutRef.current !== null) {
+        window.clearTimeout(generateTimeoutRef.current);
+      }
+      generateAbortRef.current?.abort();
+    };
+  }, []);
 
   const hasApiKey = apiKey.trim().length > 0;
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -219,6 +241,13 @@ export default function App() {
       return;
     }
 
+    // Batas naskah: tolak dengan pesan jelas, jangan diam-diam memotong.
+    const limitError = getTranscriptLimitError(transcript);
+    if (limitError) {
+      setErrorMessage(limitError);
+      return;
+    }
+
     const { payload, error } = buildTtsRequestPayload({
       turns: parsedTurns,
       speakers,
@@ -229,40 +258,27 @@ export default function App() {
       return;
     }
 
+    const controller = new AbortController();
+    generateAbortRef.current = controller;
+    abortReasonRef.current = null;
+    generateTimeoutRef.current = window.setTimeout(() => {
+      abortReasonRef.current = 'timeout';
+      controller.abort();
+    }, GENERATE_TIMEOUT_MS);
+
     setIsGenerating(true);
 
     try {
-      const response = await fetch('/api/generate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-gemini-api-key': trimmedKey,
-        },
-        body: JSON.stringify(payload),
-      });
+      const result = await requestGenerateAudio(payload, trimmedKey, controller.signal);
 
-      const data = (await response.json()) as {
-        audioBase64?: string;
-        mimeType?: string;
-        turnCount?: number;
-        error?: string;
-      };
-
-      if (!response.ok || !data.audioBase64) {
-        setErrorMessage(
-          data.error || `Gagal menghasilkan audio (HTTP ${response.status}).`
-        );
-        return;
-      }
-
-      const blob = base64ToAudioBlob(data.audioBase64, data.mimeType || 'audio/wav');
+      const blob = base64ToAudioBlob(result.audioBase64, result.mimeType);
       const nextUrl = URL.createObjectURL(blob);
 
       setAudioUrl((prevUrl) => {
         if (prevUrl) URL.revokeObjectURL(prevUrl);
         return nextUrl;
       });
-      setLastTurnCount(data.turnCount ?? payload.turns.length);
+      setLastTurnCount(result.turnCount);
       // Di layar kecil, hasil audio ada di bawah lipatan — gulir halus
       // ke panel preview supaya user langsung melihatnya.
       if (window.innerWidth < 1024) {
@@ -271,14 +287,34 @@ export default function App() {
         });
       }
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Koneksi ke server gagal saat membuat audio.';
-      setErrorMessage(msg);
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setErrorMessage(
+          abortReasonRef.current === 'timeout'
+            ? 'Waktu pembuatan audio habis (120 detik). Coba lagi dengan naskah yang lebih pendek.'
+            : 'Pembuatan audio dibatalkan.'
+        );
+      } else {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Koneksi ke server gagal saat membuat audio.';
+        setErrorMessage(msg);
+      }
     } finally {
+      if (generateTimeoutRef.current !== null) {
+        window.clearTimeout(generateTimeoutRef.current);
+        generateTimeoutRef.current = null;
+      }
+      if (generateAbortRef.current === controller) {
+        generateAbortRef.current = null;
+      }
       setIsGenerating(false);
     }
+  };
+
+  const handleCancelGenerate = () => {
+    abortReasonRef.current = 'user';
+    generateAbortRef.current?.abort();
   };
 
   return (
@@ -405,12 +441,13 @@ export default function App() {
             <div ref={previewRef} className="scroll-mt-24">
               <AudioPreviewBar
                 isGenerating={isGenerating}
-                canGenerate={parsedTurns.length > 0}
+                canGenerate={parsedTurns.length > 0 && !getTranscriptLimitError(transcript)}
                 hasApiKey={hasApiKey}
                 audioUrl={audioUrl}
                 errorMessage={errorMessage}
                 lastTurnCount={lastTurnCount}
                 onGenerate={handleGenerateAudio}
+                onCancel={handleCancelGenerate}
               />
             </div>
           </div>

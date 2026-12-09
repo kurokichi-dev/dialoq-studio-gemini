@@ -4,7 +4,9 @@ import {
   base64ToUint8Array,
   buildSpeakerVoiceConfigs,
   ensureWavBytes,
+  findUnknownVoice,
   onRequestPost,
+  sanitizeUpstreamError,
   uint8ArrayToBase64,
   type EventContext,
 } from './generate';
@@ -83,6 +85,63 @@ test('buildSpeakerVoiceConfigs only includes speakers used in turns and falls ba
   assert.deepEqual(partial, [
     { speaker: 'Speaker 1', voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Zephyr' } } },
   ]);
+});
+
+test('findUnknownVoice accepts the 30 catalog voices and flags unknown ones', () => {
+  assert.equal(
+    findUnknownVoice([
+      { speaker: 'Speaker 1', voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } } },
+      { speaker: 'Speaker 2', voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Leda' } } },
+      { speaker: 'Speaker 3', voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } } },
+    ]),
+    null
+  );
+  assert.equal(
+    findUnknownVoice([
+      { speaker: 'Speaker 1', voiceConfig: { prebuiltVoiceConfig: { voiceName: 'NotARealVoice' } } },
+    ]),
+    'NotARealVoice'
+  );
+});
+
+test('onRequestPost returns 400 for an unknown voice without calling Gemini', async () => {
+  const req = new Request('http://localhost/api/generate', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-gemini-api-key': 'AIzaTestKey123',
+    },
+    body: JSON.stringify({
+      turns: [{ text: 'Halo', speechMetadata: { speaker: 'Speaker 1' } }],
+      speakers: [{ speaker: 'Speaker 1', voiceName: 'NotARealVoice' }],
+    }),
+  });
+
+  const res = await onRequestPost(createContext(req));
+  assert.equal(res.status, 400);
+  const data = (await res.json()) as { error: string };
+  assert.match(data.error, /tidak dikenal/);
+  assert.match(data.error, /NotARealVoice/);
+});
+
+test('sanitizeUpstreamError maps statuses to generic messages and never leaks the raw message', () => {
+  const leakedSecret = 'AIzaSyD-SECRET-KEY-LEAKED-12345';
+  const cases: Array<{ error: unknown; status: number; pattern: RegExp }> = [
+    { error: { status: 400, message: 'INVALID_ARGUMENT: voice xyz' }, status: 400, pattern: /tidak valid/ },
+    { error: { status: 404, message: 'models/gemini-3.8-flash-tts not found' }, status: 404, pattern: /tidak ditemukan/ },
+    { error: { status: 429, message: 'Quota exceeded for quota metric' }, status: 429, pattern: /Batas penggunaan/ },
+    { error: { status: 500, message: 'Internal error, key=' + leakedSecret }, status: 500, pattern: /bermasalah/ },
+    { error: { message: 'boom: ' + leakedSecret }, status: 500, pattern: /bermasalah/ },
+    { error: new Error('totally unexpected ' + leakedSecret), status: 500, pattern: /bermasalah/ },
+  ];
+
+  for (const { error, status, pattern } of cases) {
+    const result = sanitizeUpstreamError(error);
+    assert.equal(result.status, status);
+    assert.match(result.message, pattern);
+    assert.equal(result.message.includes(leakedSecret), false);
+    assert.equal(result.message.includes('INVALID_ARGUMENT'), false);
+  }
 });
 
 test('ensureWavBytes preserves existing RIFF WAVE header and wraps raw PCM cleanly', () => {

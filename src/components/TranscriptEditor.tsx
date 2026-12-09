@@ -1,5 +1,6 @@
-import { Trash2 } from 'lucide-react';
+import { Trash2, AlertTriangle } from 'lucide-react';
 import type { RefObject } from 'react';
+import { TRANSCRIPT_MAX_CHARS } from '../utils/transcriptParser';
 
 interface TranscriptEditorProps {
   transcript: string;
@@ -17,6 +18,7 @@ export function TranscriptEditor({
   textareaRef,
 }: TranscriptEditorProps) {
   const charCount = transcript.length;
+  const isOverLimit = charCount > TRANSCRIPT_MAX_CHARS;
 
   return (
     <div className="flex flex-col gap-3">
@@ -56,7 +58,9 @@ export function TranscriptEditor({
         <div className="flex flex-wrap items-center gap-2 tabular-nums">
           <span>{parsedCount} turns terdeteksi</span>
           <span aria-hidden="true">·</span>
-          <span>{charCount} karakter</span>
+          <span className={isOverLimit ? 'text-rose-300 font-medium' : undefined}>
+            {charCount.toLocaleString('id-ID')} / {TRANSCRIPT_MAX_CHARS.toLocaleString('id-ID')} karakter
+          </span>
           <span aria-hidden="true">·</span>
           <span className="text-slate-500">✓ Tersimpan otomatis di browser ini</span>
         </div>
@@ -64,6 +68,20 @@ export function TranscriptEditor({
           Label Speaker 1:, Speaker 2:, Speaker 3:, dan ## Transcript: otomatis dibersihkan sebelum dikirim ke API.
         </span>
       </div>
+
+      {isOverLimit && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 p-3 text-xs text-rose-200 bg-rose-950/40 border border-rose-800/70 rounded-lg"
+        >
+          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <span className="leading-relaxed">
+            Naskah melebihi batas {TRANSCRIPT_MAX_CHARS.toLocaleString('id-ID')} karakter
+            (saat ini {charCount.toLocaleString('id-ID')}). Generate tidak bisa jalan sampai
+            naskah dipersingkat — teks tidak dipotong otomatis.
+          </span>
+        </div>
+      )}
     </div>
   );
 }

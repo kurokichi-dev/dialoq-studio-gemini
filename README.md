@@ -38,7 +38,7 @@ jadi generate langsung jalan tanpa deploy.
 
 ```bash
 bun run build   # build produksi ke dist/
-bun test        # 17 unit test (parser, API key, workspace, WAV)
+bun test        # 32 unit test (parser, API key, workspace, WAV, generate, server)
 bun run lint    # tsc --noEmit
 ```
 
@@ -65,8 +65,9 @@ bun run lint    # tsc --noEmit
 - **3 speaker** (Speaker 1, 2 & 3) dengan katalog **30 prebuilt voice**
   Gemini yang dikelompokkan Perempuan / Laki-laki; satu file audio
   gabungan untuk seluruh dialog — belum ada export per-turn.
+- Naskah dibatasi **5.000 karakter** — di atas batas, generate ditolak
+  dengan pesan jelas (teks tidak dipotong otomatis). Request generate
+  dibatasi **120 detik** dan bisa dibatalkan lewat tombol **Batal**.
 - Model hardcode `gemini-3.8-flash-tts`; belum ada pilihan model lain.
-- Belum ada batas panjang naskah di UI — naskah sangat panjang bisa gagal
-  atau mahal; pecah dialog panjang jadi beberapa bagian.
 - Endpoint `/api/generate` tanpa rate limit; jangan deploy publik tanpa
   proteksi tambahan kalau key-nya key bersama.

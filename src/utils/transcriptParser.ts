@@ -92,6 +92,47 @@ export const DEFAULT_SPEAKER_CONFIGS: SpeakerConfig[] = [
   { speaker: 'Speaker 3', voiceName: DEFAULT_SPEAKER_3_VOICE, defaultStyle: DEFAULT_SPEAKER_3_STYLE },
 ];
 
+/** Batas panjang naskah (karakter). Generate ditolak di atas batas ini. */
+export const TRANSCRIPT_MAX_CHARS = 5000;
+
+/** Pesan error bila naskah melewati batas, atau null bila masih dalam batas. */
+export function getTranscriptLimitError(transcript: string): string | null {
+  if (transcript.length <= TRANSCRIPT_MAX_CHARS) {
+    return null;
+  }
+  return `Naskah melebihi batas ${TRANSCRIPT_MAX_CHARS.toLocaleString('id-ID')} karakter (saat ini ${transcript.length.toLocaleString('id-ID')} karakter). Persingkat naskah sebelum generate.`;
+}
+
+/**
+ * Hash FNV-1a 32-bit deterministik — dipakai untuk ID turn yang stabil.
+ * Tanpa dependensi, cukup untuk identifikasi turn di UI (bukan keamanan).
+ */
+function fnv1aHex(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+/**
+ * ID turn yang stabil terhadap perubahan urutan: dihitung dari speaker +
+ * isi teks turn, BUKAN dari nomor urut. Dua turn dengan speaker dan teks
+ * yang sama persis dibedakan oleh `occurrence` (kemunculan ke-n dari pasangan
+ * speaker+teks yang identik) — tanpa ini, customStyle dua turn kembar akan
+ * bertabrakan. Mengubah urutan turn tidak mengubah ID-nya, jadi customStyle
+ * per baris tetap nempel di turn yang benar.
+ */
+export function stableTurnId(
+  speaker: SpeakerId,
+  text: string,
+  occurrence = 0
+): string {
+  const base = `${speaker}:${fnv1aHex(`${speaker}\n${text}`)}`;
+  return occurrence > 0 ? `${base}#${occurrence + 1}` : base;
+}
+
 export const SAMPLE_TRANSCRIPT = `## Transcript:
 Speaker 1: Nek, kemarin aku coba bikin kopi kekinian pakai gula aren dan kayu manis <short pause> eh malah rasanya kayak jamu tolak angin. <chuckle>
 Speaker 2: <sigh> Sudah Nenek bilang, kopi hitam tubruk itu paling benar. Tidak usah sok jadi barista kota.
@@ -165,6 +206,9 @@ export function parseTranscript(
   }
 
   const turns: ParsedTurn[] = [];
+  // Hitung kemunculan tiap pasangan (speaker, teks) agar turn kembar
+  // (teks identik dari speaker yang sama) tetap dapat ID berbeda.
+  const seenIdentical = new Map<string, number>();
 
   for (let i = 0; i < matches.length; i++) {
     const current = matches[i];
@@ -182,7 +226,12 @@ export function parseTranscript(
     }
 
     const turnIndex = turns.length;
-    const id = `${turnIndex}:${current.speaker}`;
+    const identicalKey = `${current.speaker}\n${spokenText}`;
+    const occurrence = seenIdentical.get(identicalKey) ?? 0;
+    seenIdentical.set(identicalKey, occurrence + 1);
+    // ID stabil dari isi turn (bukan nomor urut): mengubah urutan turn
+    // tidak memindahkan customStyle ke baris lain.
+    const id = stableTurnId(current.speaker, spokenText, occurrence);
     turns.push({
       id,
       index: turnIndex,
