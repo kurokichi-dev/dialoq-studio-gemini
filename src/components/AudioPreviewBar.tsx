@@ -1,4 +1,4 @@
-import { Download, Loader2, Pause, Play, Volume2, AlertCircle, X } from 'lucide-react';
+import { Download, Loader2, Pause, Play, Volume2, AlertCircle, X, AudioLines } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { formatTime } from '../utils/audioUtils';
 
@@ -69,7 +69,7 @@ export function AudioPreviewBar({
             Generate &amp; Preview Audio
           </h2>
           <p className="text-xs text-slate-400">
-            Model: gemini-3.8-flash-tts · Format output: 24 kHz 16-bit WAV
+            Model: gemini-3.8-flash-tts · Output: WAV 24 kHz 16-bit
           </p>
         </div>
 
@@ -133,6 +133,16 @@ export function AudioPreviewBar({
         >
           <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
           <span className="leading-relaxed">{errorMessage}</span>
+        </div>
+      )}
+
+      {!audioUrl && !isGenerating && (
+        <div className="flex items-center gap-3 px-4 py-5 border border-dashed border-slate-700/80 rounded-lg">
+          <AudioLines className="w-5 h-5 text-slate-500 shrink-0" aria-hidden="true" />
+          <p className="text-xs text-slate-500 leading-relaxed">
+            Belum ada audio — hasil generate akan muncul di sini, lengkap dengan
+            pemutar dan tombol Download .WAV.
+          </p>
         </div>
       )}
 

@@ -1,6 +1,5 @@
 import {
   PREBUILT_VOICES,
-  VOCAL_TAGS,
   type SpeakerConfig,
   type SpeakerId,
   type VoiceGender,
@@ -10,7 +9,6 @@ interface SpeakerSettingsPanelProps {
   speakers: SpeakerConfig[];
   onSpeakerVoiceChange: (speaker: SpeakerId, voice: string) => void;
   onSpeakerStyleChange: (speaker: SpeakerId, style: string) => void;
-  onInsertVocalTag: (tag: string) => void;
   onInsertSpeakerLabel: (speaker: SpeakerId) => void;
 }
 
@@ -60,7 +58,6 @@ export function SpeakerSettingsPanel({
   speakers,
   onSpeakerVoiceChange,
   onSpeakerStyleChange,
-  onInsertVocalTag,
   onInsertSpeakerLabel,
 }: SpeakerSettingsPanelProps) {
   return (
@@ -137,30 +134,6 @@ export function SpeakerSettingsPanel({
         );
       })}
 
-      {/* Vocal Tags Quick Insert */}
-      <section aria-labelledby="vocal-tags-heading" className="pt-4 border-t border-slate-800/80 space-y-2.5">
-        <div>
-          <h3 id="vocal-tags-heading" className="text-xs font-semibold text-slate-200">
-            Vocal Tags Cepat
-          </h3>
-          <p className="mt-0.5 text-xs text-slate-400">
-            Klik tag untuk menyisipkan ke posisi kursor di editor.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          {VOCAL_TAGS.map((item) => (
-            <button
-              key={item.tag}
-              type="button"
-              onClick={() => onInsertVocalTag(item.tag)}
-              title={item.label}
-              className="min-h-[36px] px-2.5 py-1.5 text-xs font-mono text-slate-300 bg-[#0B0F17] hover:bg-slate-800 hover:text-sky-300 border border-slate-800 hover:border-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-            >
-              {item.tag}
-            </button>
-          ))}
-        </div>
-      </section>
     </aside>
   );
 }

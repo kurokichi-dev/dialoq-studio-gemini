@@ -376,7 +376,7 @@ export default function App() {
           <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-slate-100 text-balance">
             Multi-Speaker Text-to-Speech Generator
           </h1>
-          <p className="text-sm text-slate-400 max-w-2xl leading-relaxed">
+          <p className="text-sm text-slate-400 max-w-3xl leading-relaxed">
             Paste naskah dialog <span className="text-slate-200">Speaker 1</span>,{' '}
             <span className="text-slate-200">Speaker 2</span>, dan{' '}
             <span className="text-slate-200">Speaker 3</span> beserta vocal tags, atur karakter suara, lalu hasilkan audio WAV siap putar.
@@ -388,7 +388,6 @@ export default function App() {
             speakers={speakers}
             onSpeakerVoiceChange={handleSpeakerVoiceChange}
             onSpeakerStyleChange={handleSpeakerStyleChange}
-            onInsertVocalTag={handleInsertVocalTag}
             onInsertSpeakerLabel={handleInsertSpeakerLabel}
           />
 
@@ -438,6 +437,7 @@ export default function App() {
                   onClear={handleClear}
                   parsedCount={parsedTurns.length}
                   textareaRef={textareaRef}
+                  onInsertVocalTag={handleInsertVocalTag}
                 />
               ) : (
                 <ParsedTurnsPanel

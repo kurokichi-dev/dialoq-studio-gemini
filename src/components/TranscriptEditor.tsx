@@ -1,6 +1,6 @@
 import { Trash2, AlertTriangle } from 'lucide-react';
 import type { RefObject } from 'react';
-import { TRANSCRIPT_MAX_CHARS } from '../utils/transcriptParser';
+import { TRANSCRIPT_MAX_CHARS, VOCAL_TAGS } from '../utils/transcriptParser';
 
 interface TranscriptEditorProps {
   transcript: string;
@@ -8,6 +8,7 @@ interface TranscriptEditorProps {
   onClear: () => void;
   parsedCount: number;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
+  onInsertVocalTag: (tag: string) => void;
 }
 
 export function TranscriptEditor({
@@ -16,6 +17,7 @@ export function TranscriptEditor({
   onClear,
   parsedCount,
   textareaRef,
+  onInsertVocalTag,
 }: TranscriptEditorProps) {
   const charCount = transcript.length;
   const isOverLimit = charCount > TRANSCRIPT_MAX_CHARS;
@@ -53,6 +55,25 @@ export function TranscriptEditor({
         placeholder={`Paste naskah dengan format:\nSpeaker 1: Halo Nek! <short pause> Apa kabar?\nSpeaker 2: <chuckle> Baik, Cu. Sini duduk.\nSpeaker 3: Bapak ikut nimbrung ya.\n\nMendukung baris baru maupun inline dalam satu paragraf, serta vocal tags seperti <short pause>, <long pause>, <chuckle>, <sigh>, <gasp>.`}
         className="w-full min-h-[290px] p-4 text-sm leading-relaxed font-mono bg-[#0B0F17] text-slate-100 placeholder:text-slate-500 border border-slate-800 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus:border-sky-400 resize-y transition-colors"
       />
+
+      {/* Vocal Tags Cepat — di bawah editor, tempat tag dipakai: klik untuk
+          menyisipkan ke posisi kursor di textarea. */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-xs font-medium text-slate-400 mr-1 shrink-0">
+          Vocal Tags:
+        </span>
+        {VOCAL_TAGS.map((item) => (
+          <button
+            key={item.tag}
+            type="button"
+            onClick={() => onInsertVocalTag(item.tag)}
+            title={item.label}
+            className="min-h-[36px] px-2 py-1.5 text-xs font-mono text-slate-300 bg-[#0B0F17] hover:bg-slate-800 hover:text-sky-300 border border-slate-800 hover:border-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+          >
+            {item.tag}
+          </button>
+        ))}
+      </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
         <div className="flex flex-wrap items-center gap-2 tabular-nums">
