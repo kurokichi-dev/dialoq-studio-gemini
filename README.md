@@ -1,5 +1,7 @@
 # Dialoq Studio
 
+Read in: [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md) · [中文](README.zh.md)
+
 [![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
 [![Version](https://img.shields.io/badge/version-0.1.0%20Beta-blue)](https://dialoq-studio.pages.dev)

@@ -1,0 +1,115 @@
+# Dialoq Studio
+
+其他语言版本：[English](README.md) · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md)
+
+[![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
+[![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
+[![Version](https://img.shields.io/badge/version-0.1.0%20Beta-blue)](https://dialoq-studio.pages.dev)
+
+**[立即体验 → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
+
+Dialoq Studio 是一款基于浏览器的多说话人文本转语音（TTS）工作室，由
+**Gemini 3.8 Flash TTS** 驱动。编写最多包含 **3 位说话人**的对话，为每位
+说话人设置声音和说话风格，生成音频，然后收听并下载为
+**WAV 文件（24 kHz、16 位单声道）**。
+
+> **Beta v0.1** — 单页应用，无需账号，没有用于存储数据的自有服务器。
+> 你的 API 密钥（Bring Your Own Key）仅保存在浏览器的 `localStorage` 中，
+> 并直接发送给 Google——绝不会存储在服务器上。
+
+## ✨ 功能
+
+- **3 位说话人**同处一段对话，每位说话人都有自己的声音和风格
+- **30 个 Gemini 预置声音**，分为**女性（14）**和**男性（16）**两组
+- **发声标签** — 可直接在脚本中插入 `<chuckle>`、`<sigh>`、`<laugh>`、
+  停顿等
+- **按行设置风格** — 可在 *Parsed Turns* 标签页中按轮次覆盖说话风格
+- **自动保存** — 脚本和说话人设置会自动保存在浏览器中，不怕意外刷新页面
+- **播放器 + 下载 .WAV** — 收听生成的音频，然后下载
+- **取消与超时** — 生成请求限制为 **120 秒**，可通过 **Cancel** 按钮
+  （界面中显示为 "Batal"）取消
+- **脚本 5,000 字符上限** — 超出上限的生成请求会被拒绝并给出明确提示
+  （文本绝不会被静默截断）
+- **32 个单元测试** — 解析器、API 密钥、工作区、WAV、生成和服务端
+
+## 🚀 使用方法
+
+1. 在 [Google AI Studio](https://aistudio.google.com/apikey) 获取免费的
+   Gemini API 密钥。
+2. 将密钥粘贴到页面顶部的输入栏。
+3. 按以下格式编写对话：
+
+   ```
+   Speaker 1: 奶奶，这咖啡太苦了！<short pause> 棕榈糖在哪？
+   Speaker 2: <chuckle> 我早就说了，tubruk（印尼手冲）才是最正宗的。
+   Speaker 3: 那奶奶你来冲吧。<laugh>
+   ```
+
+4. 为每位说话人设置预置声音和风格，或在 **Parsed Turns** 标签页中按行
+   设置风格。支持的发声标签：`<short pause>`、`<long pause>`、`<chuckle>`、
+   `<sigh>`、`<gasp>`、`<laugh>`、`<breath>`、`|mhm|`、`|yeah|`。
+5. 点击 **Generate Audio** → 在播放器中收听 → **Download .WAV**。
+
+## 🎙️ 声音列表
+
+30 个 Gemini 预置声音，按 Gemini 文档中的分类分组。默认：Speaker 1 =
+**Puck**、Speaker 2 = **Leda**、Speaker 3 = **Charon**。
+
+**女性（14）：** Zephyr, Kore, Leda, Aoede, Callirrhoe, Autonoe, Despina,
+Erinome, Laomedeia, Achernar, Gacrux, Pulcherrima, Vindemiatrix, Sulafat.
+
+**男性（16）：** Puck, Charon, Fenrir, Orus, Enceladus, Iapetus, Umbriel,
+Algieba, Algenib, Rasalgethi, Alnilam, Schedar, Achird, Zubenelgenubi,
+Sadachbia, Sadaltager.
+
+## 💻 本地运行
+
+```bash
+bun install     # 或：npm install
+bun run dev     # 打开 http://localhost:3000
+```
+
+开发模式已将 `/api/generate` 代理到本地 Cloudflare Pages Function，因此
+无需部署即可直接生成。
+
+```bash
+bun run build   # 构建生产版本到 dist/
+bun test        # 32 个单元测试（解析器、API 密钥、工作区、WAV、生成、服务端）
+bun run lint    # tsc --noEmit
+```
+
+## ☁️ 部署（Cloudflare Pages）
+
+1. 将此仓库连接到 Cloudflare Pages（框架预设：**Vite**，构建命令
+   `npm run build`，输出目录 `dist`）。
+2. 无需必需的环境变量——每位用户在页面上输入自己的 API 密钥（BYOK）。
+   `functions/api/` 文件夹会自动成为 `/api/generate` 端点的 Pages Function。
+
+## ⚙️ 工作原理（简述）
+
+- `src/utils/transcriptParser.ts` — 将脚本按说话人拆分为轮次，保留发声
+  标签，并构建 Gemini `speechConfig` 负载。
+- `functions/api/generate.ts` — Pages Function：验证密钥、验证声音并清理
+  轮次，然后调用 `gemini-3.8-flash-tts`（v1beta、`multiSpeakerVoiceConfig`）。
+  原始 PCM 响应会被封装为 24 kHz 16 位单声道 WAV。
+- `src/utils/workspaceStorage.ts` — 自动保存脚本和说话人设置。
+- `src/utils/apiKeyUtils.ts` — 在 `localStorage` 中保存/读取 API 密钥。
+- `src/utils/generateAudio.ts` — 带 120 秒超时和取消支持（AbortController）
+  的生成请求。
+
+## ⚠️ 限制（Beta v0.1）
+
+- 整段对话只有一个合并音频文件——暂不支持按轮次导出。
+- 脚本限制为 **5,000 字符**；生成请求限制为 **120 秒**。
+- 模型硬编码为 `gemini-3.8-flash-tts`；暂不能选择其他模型。
+- `/api/generate` 端点没有速率限制；如果使用共享密钥，请勿在没有额外
+  保护的情况下公开部署。
+
+## 🤝 贡献
+
+请参阅 [CONTRIBUTING.md](CONTRIBUTING.md)。简述：fork 仓库、创建分支，在
+提交 PR 之前运行 `bun test` 和 `tsc --noEmit`，然后向 `main` 提交 PR。
+
+## 📄 许可证
+
+[MIT](LICENSE) © 2026 kurokichi-dev.
