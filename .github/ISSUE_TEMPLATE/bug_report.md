@@ -1,26 +1,26 @@
 ---
-name: 🐞 Laporan Bug
-about: Laporkan sesuatu yang tidak jalan sebagaimana mestinya
+name: 🐞 Bug Report
+about: Report something that doesn't work as it should
 title: "[Bug] "
 labels: bug
 assignees: ""
 ---
 
-## Deskripsi bug
-<!-- Ceritakan singkat apa yang terjadi. -->
+## Bug description
+<!-- Briefly describe what happened. -->
 
-## Langkah reproduksi
+## Steps to reproduce
 1.
 2.
 3.
 
-## Yang diharapkan
-<!-- Apa yang seharusnya terjadi? -->
+## Expected behavior
+<!-- What should have happened? -->
 
-## Yang terjadi
-<!-- Apa yang benar-benar terjadi? Tempel pesan error / screenshot kalau ada. -->
+## Actual behavior
+<!-- What actually happened? Paste the error message / screenshot if any. -->
 
-## Info lingkungan
+## Environment info
 - Browser:
 - OS:
-- URL: https://dialoq-studio.pages.dev (atau lokal)
+- URL: https://dialoq-studio.pages.dev (or local)

@@ -1,27 +1,27 @@
-# Berkontribusi ke Dialoq Studio
+# Contributing to Dialoq Studio
 
-Terima kasih sudah mau berkontribusi! Alurnya singkat:
+Thank you for wanting to contribute! The flow is short:
 
-## Cara berkontribusi
+## How to contribute
 
-1. **Fork** repo ini, lalu clone fork-mu.
-2. Buat branch baru dari `main`, misal `fix/nama-perbaikan` atau
-   `feat/nama-fitur`.
-3. Buat perubahanmu, lalu jalankan sebelum PR:
+1. **Fork** this repo, then clone your fork.
+2. Create a new branch from `main`, e.g. `fix/short-description` or
+   `feat/feature-name`.
+3. Make your changes, then run these before opening a PR:
 
    ```bash
-   bun test        # unit test harus lolos semua
-   tsc --noEmit    # typecheck harus bersih
+   bun test        # all unit tests must pass
+   tsc --noEmit    # typecheck must be clean
    ```
 
-4. Ajukan **Pull Request ke `main`** dengan deskripsi singkat: apa yang
-   diubah dan kenapa.
+4. Open a **Pull Request against `main`** with a short description: what
+   changed and why.
 
-## Hal-hal yang perlu diperhatikan
+## Things to keep in mind
 
-- Proyek ini masih **Beta v0.1** — perubahan kecil dan fokus lebih disukai
-  daripada refactor besar sekaligus.
-- Jangan commit API key, secret, atau file `.env` apa pun.
-- API key pengguna (BYOK) tidak pernah disimpan di server — jaga prinsip
-  itu di setiap perubahan.
-- Kalau ragu, buka issue dulu sebelum menulis kode.
+- This project is still **Beta v0.1** — small, focused changes are preferred
+  over a big refactor all at once.
+- Never commit API keys, secrets, or any `.env` file.
+- The user's API key (BYOK) is never stored on the server — keep that
+  principle in every change.
+- If in doubt, open an issue first before writing code.

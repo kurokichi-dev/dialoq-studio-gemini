@@ -1,120 +1,121 @@
 # Dialoq Studio
 
-> *A multi-speaker text-to-speech studio in the browser, powered by Gemini 3.8 Flash TTS.*
-
 [![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
 [![Version](https://img.shields.io/badge/version-0.1.0%20Beta-blue)](https://dialoq-studio.pages.dev)
 
-**[Coba langsung di sini → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
+**[Try it live → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
-Dialoq Studio adalah studio Text-to-Speech (TTS) multi-speaker di browser,
-ditenagai **Gemini 3.8 Flash TTS**. Tulis dialog sampai **3 pembicara**, atur
-voice dan gaya bicara masing-masing, generate, lalu dengarkan dan unduh
-hasilnya sebagai file **WAV (24 kHz, 16-bit mono)**.
+Dialoq Studio is a multi-speaker Text-to-Speech (TTS) studio in the browser,
+powered by **Gemini 3.8 Flash TTS**. Write a dialogue with up to **3 speakers**,
+set each speaker's voice and speaking style, generate, then listen and download
+the result as a **WAV file (24 kHz, 16-bit mono)**.
 
-> **Beta v0.1** — satu halaman, tanpa akun, tanpa server sendiri untuk data.
-> API key milikmu (Bring Your Own Key) hanya tersimpan di `localStorage`
-> browser dan dikirim langsung ke Google — tidak pernah disimpan di server.
+> **Beta v0.1** — a single page, no account, no server of its own for data.
+> Your API key (Bring Your Own Key) is only stored in the browser's
+> `localStorage` and sent directly to Google — it is never stored on a server.
 
-## ✨ Fitur
+## ✨ Features
 
-- **3 speaker** dalam satu dialog, masing-masing dengan voice dan style sendiri
-- **30 prebuilt voice Gemini**, dikelompokkan **Perempuan (14)** dan **Laki-laki (16)**
-- **Vocal tags** — sisipkan `<chuckle>`, `<sigh>`, `<laugh>`, jeda, dan lain-lain
-  langsung di naskah
-- **Style per baris** — gaya bicara bisa di-override per turn di tab
-  *Parsed Turns*
-- **Autosave** — naskah dan pengaturan speaker tersimpan otomatis di browser,
-  aman dari refresh halaman yang tidak sengaja
-- **Player + Download .WAV** — dengarkan hasil generate, lalu unduh
-- **Batal & timeout** — request generate dibatasi **120 detik** dan bisa
-  dibatalkan lewat tombol **Batal**
-- **Batas naskah 5.000 karakter** — generate di atas batas ditolak dengan
-  pesan yang jelas (teks tidak dipotong diam-diam)
-- **32 unit test** — parser, API key, workspace, WAV, generate, dan server
+- **3 speakers** in one dialogue, each with its own voice and style
+- **30 Gemini prebuilt voices**, grouped into **Female (14)** and **Male (16)**
+- **Vocal tags** — insert `<chuckle>`, `<sigh>`, `<laugh>`, pauses, and more
+  directly in the script
+- **Per-line style** — speaking style can be overridden per turn in the
+  *Parsed Turns* tab
+- **Autosave** — the script and speaker settings are saved automatically in
+  the browser, safe from accidental page refreshes
+- **Player + Download .WAV** — listen to the generated audio, then download it
+- **Cancel & timeout** — generate requests are limited to **120 seconds** and
+  can be cancelled with the **Cancel** button ("Batal" in the UI)
+- **5,000-character script limit** — generating above the limit is rejected
+  with a clear message (text is never silently trimmed)
+- **32 unit tests** — parser, API key, workspace, WAV, generate, and server
 
-## 🚀 Cara pakai
+## 🚀 How to use
 
-1. Ambil Gemini API key gratis di [Google AI Studio](https://aistudio.google.com/apikey).
-2. Tempel key di bilah atas halaman.
-3. Tulis dialog dengan format:
+1. Get a free Gemini API key at [Google AI Studio](https://aistudio.google.com/apikey).
+2. Paste the key in the bar at the top of the page.
+3. Write a dialogue in this format:
 
    ```
-   Speaker 1: Nek, kopinya pahit banget! <short pause> Gula arennya mana?
-   Speaker 2: <chuckle> Sudah Nenek bilang, tubruk saja paling benar.
-   Speaker 3: Kalau begitu, Nenek yang buatkan. <laugh>
+   Speaker 1: Grandma, this coffee is so bitter! <short pause> Where's the palm sugar?
+   Speaker 2: <chuckle> I told you, tubruk is the only right way.
+   Speaker 3: Then you make it, Grandma. <laugh>
    ```
 
-4. Atur prebuilt voice + style tiap speaker, atau style per baris di tab
-   **Parsed Turns**. Vocal tags yang didukung: `<short pause>`,
+4. Set each speaker's prebuilt voice + style, or a per-line style in the
+   **Parsed Turns** tab. Supported vocal tags: `<short pause>`,
    `<long pause>`, `<chuckle>`, `<sigh>`, `<gasp>`, `<laugh>`, `<breath>`,
    `|mhm|`, `|yeah|`.
-5. Tekan **Generate Audio** → dengarkan di player → **Download .WAV**.
+5. Press **Generate Audio** → listen in the player → **Download .WAV**.
 
-## 🎙️ Daftar voice
+## 🎙️ Voice list
 
-30 prebuilt voice Gemini, dikelompokkan berdasarkan kategori di dokumentasi
-Gemini. Default: Speaker 1 = **Puck**, Speaker 2 = **Leda**, Speaker 3 =
-**Charon**.
+30 Gemini prebuilt voices, grouped by the categories in the Gemini
+documentation. Defaults: Speaker 1 = **Puck**, Speaker 2 = **Leda**,
+Speaker 3 = **Charon**.
 
-**Perempuan (14):** Zephyr, Kore, Leda, Aoede, Callirrhoe, Autonoe, Despina,
+**Female (14):** Zephyr, Kore, Leda, Aoede, Callirrhoe, Autonoe, Despina,
 Erinome, Laomedeia, Achernar, Gacrux, Pulcherrima, Vindemiatrix, Sulafat.
 
-**Laki-laki (16):** Puck, Charon, Fenrir, Orus, Enceladus, Iapetus, Umbriel,
+**Male (16):** Puck, Charon, Fenrir, Orus, Enceladus, Iapetus, Umbriel,
 Algieba, Algenib, Rasalgethi, Alnilam, Schedar, Achird, Zubenelgenubi,
 Sadachbia, Sadaltager.
 
-## 💻 Menjalankan lokal
+## 💻 Run locally
 
 ```bash
-bun install     # atau: npm install
-bun run dev     # buka http://localhost:3000
+bun install     # or: npm install
+bun run dev     # open http://localhost:3000
 ```
 
-Mode dev sudah mem-proxy `/api/generate` ke Cloudflare Pages Function lokal,
-jadi generate langsung jalan tanpa deploy.
+Dev mode already proxies `/api/generate` to the local Cloudflare Pages
+Function, so generating works right away without deploying.
 
 ```bash
-bun run build   # build produksi ke dist/
-bun test        # 32 unit test (parser, API key, workspace, WAV, generate, server)
+bun run build   # production build to dist/
+bun test        # 32 unit tests (parser, API key, workspace, WAV, generate, server)
 bun run lint    # tsc --noEmit
 ```
 
 ## ☁️ Deploy (Cloudflare Pages)
 
-1. Hubungkan repo ini ke Cloudflare Pages (framework preset: **Vite**,
+1. Connect this repo to Cloudflare Pages (framework preset: **Vite**,
    build command `npm run build`, output directory `dist`).
-2. Tidak ada environment variable yang wajib — API key diisi tiap pengguna
-   di halaman (BYOK). Folder `functions/api/` otomatis menjadi Pages Function
-   untuk endpoint `/api/generate`.
+2. No environment variable is required — each user enters their own API key
+   on the page (BYOK). The `functions/api/` folder automatically becomes the
+   Pages Function for the `/api/generate` endpoint.
 
-## ⚙️ Cara kerja (singkat)
+## ⚙️ How it works (short version)
 
-- `src/utils/transcriptParser.ts` — memecah naskah jadi turns per speaker,
-  mempertahankan vocal tags, dan membangun payload `speechConfig` Gemini.
-- `functions/api/generate.ts` — Pages Function: validasi key + validasi voice
-  + sanitasi turn, lalu memanggil `gemini-3.8-flash-tts` (v1beta,
-  `multiSpeakerVoiceConfig`). Respons PCM mentah dibungkus jadi WAV 24 kHz
-  16-bit mono.
-- `src/utils/workspaceStorage.ts` — autosave naskah + pengaturan speaker.
-- `src/utils/apiKeyUtils.ts` — simpan/baca API key di `localStorage`.
-- `src/utils/generateAudio.ts` — request generate dengan timeout 120 detik
-  dan dukungan pembatalan (AbortController).
+- `src/utils/transcriptParser.ts` — splits the script into turns per speaker,
+  preserves vocal tags, and builds the Gemini `speechConfig` payload.
+- `functions/api/generate.ts` — Pages Function: validates the key + validates
+  voices + sanitizes turns, then calls `gemini-3.8-flash-tts` (v1beta,
+  `multiSpeakerVoiceConfig`). The raw PCM response is wrapped into a 24 kHz
+  16-bit mono WAV.
+- `src/utils/workspaceStorage.ts` — autosaves the script + speaker settings.
+- `src/utils/apiKeyUtils.ts` — saves/reads the API key in `localStorage`.
+- `src/utils/generateAudio.ts` — generate request with a 120-second timeout
+  and cancellation support (AbortController).
 
-## ⚠️ Batasan (Beta v0.1)
+## ⚠️ Limitations (Beta v0.1)
 
-- Satu file audio gabungan untuk seluruh dialog — belum ada export per-turn.
-- Naskah dibatasi **5.000 karakter**; request generate dibatasi **120 detik**.
-- Model hardcode `gemini-3.8-flash-tts`; belum ada pilihan model lain.
-- Endpoint `/api/generate` tanpa rate limit; jangan deploy publik tanpa
-  proteksi tambahan kalau key-nya key bersama.
+- A single combined audio file for the whole dialogue — no per-turn export yet.
+- Scripts are limited to **5,000 characters**; generate requests are limited
+  to **120 seconds**.
+- The model is hardcoded to `gemini-3.8-flash-tts`; no other model can be
+  selected yet.
+- The `/api/generate` endpoint has no rate limit; don't deploy it publicly
+  without extra protection if the key is a shared one.
 
-## 🤝 Berkontribusi
+## 🤝 Contributing
 
-Lihat [CONTRIBUTING.md](CONTRIBUTING.md). Ringkasnya: fork, buat branch,
-jalankan `bun test` dan `tsc --noEmit` sebelum PR, lalu ajukan PR ke `main`.
+See [CONTRIBUTING.md](CONTRIBUTING.md). In short: fork, create a branch,
+run `bun test` and `tsc --noEmit` before opening a PR, then open a PR
+against `main`.
 
-## 📄 Lisensi
+## 📄 License
 
 [MIT](LICENSE) © 2026 kurokichi-dev.

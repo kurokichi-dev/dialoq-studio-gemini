@@ -1,16 +1,16 @@
 ---
-name: 💡 Permintaan Fitur
-about: Usulkan fitur atau peningkatan untuk Dialoq Studio
-title: "[Fitur] "
+name: 💡 Feature Request
+about: Suggest a feature or improvement for Dialoq Studio
+title: "[Feature] "
 labels: enhancement
 assignees: ""
 ---
 
-## Masalah / kebutuhan
-<!-- Masalah apa yang ingin diselesaikan fitur ini? -->
+## Problem / need
+<!-- What problem should this feature solve? -->
 
-## Usulan
-<!-- Bagaimana fitur ini sebaiknya bekerja? -->
+## Proposal
+<!-- How should this feature work? -->
 
-## Alternatif (opsional)
-<!-- Adakah cara lain yang sudah dipertimbangkan? -->
+## Alternatives (optional)
+<!-- Any other approaches already considered? -->
