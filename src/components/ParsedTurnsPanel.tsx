@@ -1,4 +1,5 @@
 import { FileText, RotateCcw } from 'lucide-react';
+import { useI18n } from '../utils/i18nContext';
 import type { ParsedTurn, SpeakerConfig, SpeakerId } from '../utils/transcriptParser';
 
 const SPEAKER_DISPLAY: Record<SpeakerId, { color: string }> = {
@@ -38,6 +39,7 @@ export function ParsedTurnsPanel({
   onSwitchToEditor,
   onLoadSample,
 }: ParsedTurnsPanelProps) {
+  const { t } = useI18n();
   const configBySpeaker = new Map<SpeakerId, SpeakerConfig>(
     speakers.map((s) => [s.speaker, s])
   );
@@ -45,13 +47,10 @@ export function ParsedTurnsPanel({
     return (
       <div className="py-12 px-6 text-center bg-[#0B0F17] border border-slate-800 rounded-xl flex flex-col items-center justify-center gap-3">
         <p className="text-sm font-medium text-slate-200">
-          Belum ada turn dialog yang terdeteksi
+          {t('noTurnsTitle')}
         </p>
         <p className="text-xs text-slate-400 max-w-md leading-relaxed">
-          Pastikan naskah menggunakan awalan{' '}
-          <code className="text-sky-400">Speaker 1:</code>,{' '}
-          <code className="text-amber-400">Speaker 2:</code>, atau{' '}
-          <code className="text-emerald-400">Speaker 3:</code> di awal baris atau di dalam paragraf.
+          {t('noTurnsDesc')}
         </p>
         <div className="mt-2 flex flex-wrap items-center justify-center gap-2.5">
           <button
@@ -60,14 +59,14 @@ export function ParsedTurnsPanel({
             className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
           >
             <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-            Load Sample Template
+            {t('loadSample')}
           </button>
           <button
             type="button"
             onClick={onSwitchToEditor}
             className="min-h-[40px] px-4 py-2 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
           >
-            Kembali ke Editor
+            {t('backToEditor')}
           </button>
         </div>
       </div>
@@ -78,10 +77,10 @@ export function ParsedTurnsPanel({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
         <span>
-          Pratinjau array <code className="text-slate-300">speechMetadata</code> per baris (label speaker &amp; header sudah dibersihkan).
+          {t('turnsPreviewNote')}
         </span>
         <span className="tabular-nums text-slate-300 font-medium">
-          Total: {turns.length} turns
+          {t('totalTurns', { count: turns.length })}
         </span>
       </div>
 
@@ -116,7 +115,7 @@ export function ParsedTurnsPanel({
                   <span aria-hidden="true" className="text-slate-600">
                     ·
                   </span>
-                  <span className="text-slate-400">Voice: {voiceName}</span>
+                  <span className="text-slate-400">{t('voiceLabel')} {voiceName}</span>
                 </div>
 
                 {hasOverride && (
@@ -126,7 +125,7 @@ export function ParsedTurnsPanel({
                     className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded"
                   >
                     <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                    Reset ke default
+                    {t('resetToDefault')}
                   </button>
                 )}
               </div>
@@ -140,14 +139,14 @@ export function ParsedTurnsPanel({
                   htmlFor={`turn-style-${turn.id}`}
                   className="text-xs text-slate-400 shrink-0 sm:w-28"
                 >
-                  Style baris ini:
+                  {t('turnStyleLabel')}
                 </label>
                 <input
                   id={`turn-style-${turn.id}`}
                   type="text"
                   value={turn.customStyle ?? ''}
                   onChange={(e) => onUpdateTurnStyle(turn.id, e.target.value)}
-                  placeholder={defaultStyle ? `Default: ${defaultStyle}` : 'Masukkan style khusus untuk baris ini...'}
+                  placeholder={defaultStyle ? `${t('turnStyleDefaultPrefix')}${defaultStyle}` : t('turnStylePlaceholder')}
                   className="w-full min-h-[36px] px-3 py-1.5 text-xs bg-[#111827] text-slate-100 placeholder:text-slate-500 border border-slate-800 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus:border-sky-400 transition-colors"
                 />
               </div>

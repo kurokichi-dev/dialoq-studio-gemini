@@ -1,3 +1,11 @@
+import {
+  formatCount,
+  formatMessage,
+  SAMPLE_TRANSCRIPTS,
+  STRINGS,
+  type Locale,
+} from './i18n';
+
 export type SpeakerId = 'Speaker 1' | 'Speaker 2' | 'Speaker 3';
 
 export const SPEAKERS: SpeakerId[] = ['Speaker 1', 'Speaker 2', 'Speaker 3'];
@@ -96,11 +104,17 @@ export const DEFAULT_SPEAKER_CONFIGS: SpeakerConfig[] = [
 export const TRANSCRIPT_MAX_CHARS = 5000;
 
 /** Pesan error bila naskah melewati batas, atau null bila masih dalam batas. */
-export function getTranscriptLimitError(transcript: string): string | null {
+export function getTranscriptLimitError(
+  transcript: string,
+  locale: Locale = 'id'
+): string | null {
   if (transcript.length <= TRANSCRIPT_MAX_CHARS) {
     return null;
   }
-  return `Naskah melebihi batas ${TRANSCRIPT_MAX_CHARS.toLocaleString('id-ID')} karakter (saat ini ${transcript.length.toLocaleString('id-ID')} karakter). Persingkat naskah sebelum generate.`;
+  return formatMessage(STRINGS[locale].errorLimitExceeded, {
+    max: formatCount(TRANSCRIPT_MAX_CHARS, locale),
+    count: formatCount(transcript.length, locale),
+  });
 }
 
 /**
@@ -133,10 +147,11 @@ export function stableTurnId(
   return occurrence > 0 ? `${base}#${occurrence + 1}` : base;
 }
 
-export const SAMPLE_TRANSCRIPT = `## Transcript:
-Speaker 1: Nek, kemarin aku coba bikin kopi kekinian pakai gula aren dan kayu manis <short pause> eh malah rasanya kayak jamu tolak angin. <chuckle>
-Speaker 2: <sigh> Sudah Nenek bilang, kopi hitam tubruk itu paling benar. Tidak usah sok jadi barista kota.
-Speaker 1: Tapi Nek, di kafe harganya empat puluh lima ribu lho! Speaker 2: <gasp> Empat puluh lima ribu? <long pause> Dengan uang segitu, Nenek sudah dapat beras tiga liter di pasar, Cu.`;
+/**
+ * Naskah contoh Bahasa Indonesia (alias lama — dipakai test dan fallback).
+ * Untuk UI, pakai SAMPLE_TRANSCRIPTS[locale] dari ./i18n.
+ */
+export const SAMPLE_TRANSCRIPT = SAMPLE_TRANSCRIPTS.id;
 
 export interface SpeechMetadataPayload {
   speaker: SpeakerId;
@@ -253,14 +268,14 @@ export function parseTranscript(
 export function buildTtsRequestPayload(params: {
   turns: ParsedTurn[];
   speakers: SpeakerConfig[];
+  locale?: Locale;
 }): BuildPayloadResult {
-  const { turns, speakers } = params;
+  const { turns, speakers, locale = 'id' } = params;
 
   if (!turns || turns.length === 0) {
     return {
       payload: null,
-      error:
-        'Tidak ada dialog yang valid. Gunakan format "Speaker 1: ...", "Speaker 2: ..." atau "Speaker 3: ..." pada transcript.',
+      error: STRINGS[locale].errorNoValidDialogue,
     };
   }
 
@@ -268,7 +283,9 @@ export function buildTtsRequestPayload(params: {
   if (missingVoice) {
     return {
       payload: null,
-      error: `Pilih voice untuk ${missingVoice.speaker} terlebih dahulu.`,
+      error: formatMessage(STRINGS[locale].errorMissingVoice, {
+        speaker: missingVoice.speaker,
+      }),
     };
   }
 

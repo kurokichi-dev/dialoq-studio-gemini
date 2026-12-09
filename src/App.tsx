@@ -2,9 +2,14 @@ import { ExternalLink } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiKeyBar } from './components/ApiKeyBar';
 import { AudioPreviewBar } from './components/AudioPreviewBar';
+import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { ParsedTurnsPanel } from './components/ParsedTurnsPanel';
 import { SpeakerSettingsPanel } from './components/SpeakerSettingsPanel';
 import { TranscriptEditor } from './components/TranscriptEditor';
+import {
+  SAMPLE_TRANSCRIPTS,
+} from './utils/i18n';
+import { LocaleProvider, useI18n } from './utils/i18nContext';
 import {
   clearStoredApiKey,
   loadStoredApiKey,
@@ -26,7 +31,6 @@ import {
   getTranscriptLimitError,
   parseTranscript,
   PREBUILT_VOICES,
-  SAMPLE_TRANSCRIPT,
   type SpeakerConfig,
   type SpeakerId,
 } from './utils/transcriptParser';
@@ -37,10 +41,12 @@ import {
 
 type WorkspaceTab = 'editor' | 'turns';
 
-export default function App() {
+function AppShell() {
+  const { t, locale } = useI18n();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('editor');
   // Pulihkan workspace terakhir dari localStorage (naskah + pengaturan
-  // speaker). Kalau belum pernah tersimpan, mulai dari sampel bawaan.
+  // speaker). Kalau belum pernah tersimpan, mulai dari sampel bawaan
+  // sesuai bahasa aktif.
   const [storedWorkspace] = useState(() => loadStoredWorkspace());
   const storedVoice = (value: string, fallback: string) =>
     PREBUILT_VOICES.some((voice) => voice.name === value) ? value : fallback;
@@ -48,7 +54,7 @@ export default function App() {
     value.trim().length > 0 ? value : fallback;
 
   const [transcript, setTranscript] = useState<string>(
-    storedWorkspace?.transcript ?? SAMPLE_TRANSCRIPT
+    storedWorkspace?.transcript ?? SAMPLE_TRANSCRIPTS[locale]
   );
   // Konfigurasi speaker disimpan sebagai array generik — nambah speaker
   // ke-4 nanti tinggal tambah satu entri di sini.
@@ -193,7 +199,7 @@ export default function App() {
   };
 
   const handleLoadSample = () => {
-    setTranscript(SAMPLE_TRANSCRIPT);
+    setTranscript(SAMPLE_TRANSCRIPTS[locale]);
     setCustomStyles({});
     setErrorMessage(null);
   };
@@ -238,12 +244,12 @@ export default function App() {
 
     const trimmedKey = apiKey.trim();
     if (!trimmedKey) {
-      setErrorMessage('Masukkan Gemini API key Anda di bilah atas terlebih dahulu.');
+      setErrorMessage(t('errorNoApiKey'));
       return;
     }
 
     // Batas naskah: tolak dengan pesan jelas, jangan diam-diam memotong.
-    const limitError = getTranscriptLimitError(transcript);
+    const limitError = getTranscriptLimitError(transcript, locale);
     if (limitError) {
       setErrorMessage(limitError);
       return;
@@ -252,10 +258,11 @@ export default function App() {
     const { payload, error } = buildTtsRequestPayload({
       turns: parsedTurns,
       speakers,
+      locale,
     });
 
     if (error || !payload) {
-      setErrorMessage(error ?? 'Input transcript belum valid.');
+      setErrorMessage(error ?? t('errorInvalidInput'));
       return;
     }
 
@@ -270,7 +277,7 @@ export default function App() {
     setIsGenerating(true);
 
     try {
-      const result = await requestGenerateAudio(payload, trimmedKey, controller.signal);
+      const result = await requestGenerateAudio(payload, trimmedKey, controller.signal, locale);
 
       const blob = base64ToAudioBlob(result.audioBase64, result.mimeType);
       const nextUrl = URL.createObjectURL(blob);
@@ -291,14 +298,14 @@ export default function App() {
       if (err instanceof DOMException && err.name === 'AbortError') {
         setErrorMessage(
           abortReasonRef.current === 'timeout'
-            ? 'Waktu pembuatan audio habis (120 detik). Coba lagi dengan naskah yang lebih pendek.'
-            : 'Pembuatan audio dibatalkan.'
+            ? t('errorTimeout')
+            : t('errorCancelled')
         );
       } else {
         const msg =
           err instanceof Error
             ? err.message
-            : 'Koneksi ke server gagal saat membuat audio.';
+            : t('errorConnection');
         setErrorMessage(msg);
       }
     } finally {
@@ -330,7 +337,7 @@ export default function App() {
             >
               <img
                 src="/logo.webp"
-                alt="Logo Dialoq Studio"
+                alt={t('logoAlt')}
                 width={36}
                 height={36}
                 className="w-9 h-9 rounded-lg ring-1 ring-white/10 shrink-0"
@@ -343,13 +350,17 @@ export default function App() {
               </span>
             </a>
 
-            <button
-              type="button"
-              onClick={handleLoadSample}
-              className="md:hidden min-h-[44px] px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-            >
-              Load Sample Template
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <LanguageSwitcher className="md:hidden" />
+              <button
+                type="button"
+                onClick={handleLoadSample}
+                aria-label={t('loadSample')}
+                className="md:hidden min-h-[44px] px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+              >
+                {t('loadSampleShort')}
+              </button>
+            </div>
           </div>
 
           <ApiKeyBar
@@ -358,13 +369,14 @@ export default function App() {
             onClearApiKey={handleClearApiKey}
           />
 
-          <div className="hidden md:flex items-center shrink-0">
+          <div className="hidden md:flex items-center gap-2 shrink-0">
+            <LanguageSwitcher />
             <button
               type="button"
               onClick={handleLoadSample}
               className="min-h-[38px] px-4 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
             >
-              Load Sample Template
+              {t('loadSample')}
             </button>
           </div>
         </div>
@@ -374,12 +386,10 @@ export default function App() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
         <div className="mb-6 flex flex-col gap-1.5">
           <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-slate-100 text-balance">
-            Multi-Speaker Text-to-Speech Generator
+            {t('heroTitle')}
           </h1>
           <p className="text-sm text-slate-400 max-w-3xl leading-relaxed">
-            Paste naskah dialog <span className="text-slate-200">Speaker 1</span>,{' '}
-            <span className="text-slate-200">Speaker 2</span>, dan{' '}
-            <span className="text-slate-200">Speaker 3</span> beserta vocal tags, atur karakter suara, lalu hasilkan audio WAV siap putar.
+            {t('heroSubtitle')}
           </p>
         </div>
 
@@ -394,12 +404,12 @@ export default function App() {
           <div className="flex-1 w-full min-w-0 flex flex-col gap-6 order-first lg:order-none">
             {/* Workspace Tabs & Content Container */}
             <section
-              aria-label="Area Kerja Script dan Parsing"
+              aria-label={t('workspaceAria')}
               className="bg-[#111827] border border-slate-800/90 rounded-xl p-5 space-y-5"
             >
               <div
                 role="tablist"
-                aria-label="Mode Tampilan Naskah"
+                aria-label={t('tablistAria')}
                 className="inline-flex items-center gap-1 p-1 bg-[#0B0F17] border border-slate-800 rounded-lg"
               >
                 <button
@@ -413,7 +423,7 @@ export default function App() {
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  Transcript Editor
+                  {t('tabEditor')}
                 </button>
                 <button
                   type="button"
@@ -426,7 +436,7 @@ export default function App() {
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  Parsed Turns ({parsedTurns.length})
+                  {t('tabTurns', { count: parsedTurns.length })}
                 </button>
               </div>
 
@@ -454,7 +464,7 @@ export default function App() {
             <div ref={previewRef} className="scroll-mt-24">
               <AudioPreviewBar
                 isGenerating={isGenerating}
-                canGenerate={parsedTurns.length > 0 && !getTranscriptLimitError(transcript)}
+                canGenerate={parsedTurns.length > 0 && !getTranscriptLimitError(transcript, locale)}
                 hasApiKey={hasApiKey}
                 audioUrl={audioUrl}
                 errorMessage={errorMessage}
@@ -470,10 +480,10 @@ export default function App() {
       <footer className="border-t border-slate-800/90 py-5">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-1.5 text-xs text-slate-500">
           <span>
-            Dialoq Studio v0.1.0 Beta — Multi-Speaker TTS · Gemini 3.8 Flash
+            {t('footerVersion')}
           </span>
           <span className="flex items-center gap-3">
-            <span>API key milikmu tersimpan lokal di browser, tidak pernah dikirim ke server kami.</span>
+            <span>{t('footerPrivacy')}</span>
             <a
               href="https://github.com/kurokichi-dev/dialoq-studio-gemini"
               target="_blank"
@@ -487,5 +497,17 @@ export default function App() {
         </div>
       </footer>
     </div>
+  );
+}
+
+/**
+ * Root component — LocaleProvider membungkus AppShell supaya seluruh UI
+ * (termasuk switcher bahasa di header) memakai locale yang sama.
+ */
+export default function App() {
+  return (
+    <LocaleProvider>
+      <AppShell />
+    </LocaleProvider>
   );
 }

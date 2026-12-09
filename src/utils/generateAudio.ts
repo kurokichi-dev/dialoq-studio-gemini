@@ -1,3 +1,4 @@
+import { formatMessage, STRINGS, type Locale } from './i18n';
 import type { TtsGenerateRequest } from './transcriptParser';
 
 /** Batas waktu satu request generate (ms). Lewat dari ini request di-abort. */
@@ -28,7 +29,8 @@ interface GenerateResponseBody {
 export async function requestGenerateAudio(
   payload: TtsGenerateRequest,
   apiKey: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  locale: Locale = 'id'
 ): Promise<GeneratedAudioResult> {
   const response = await fetch('/api/generate', {
     method: 'POST',
@@ -49,7 +51,10 @@ export async function requestGenerateAudio(
 
   if (!response.ok || !data.audioBase64) {
     throw new Error(
-      data.error || `Gagal menghasilkan audio (HTTP ${response.status}).`
+      data.error ||
+        formatMessage(STRINGS[locale].errorGenerateFailed, {
+          status: response.status,
+        })
     );
   }
 

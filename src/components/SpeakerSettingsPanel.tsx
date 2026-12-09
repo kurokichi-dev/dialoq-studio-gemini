@@ -4,6 +4,7 @@ import {
   type SpeakerId,
   type VoiceGender,
 } from '../utils/transcriptParser';
+import { useI18n } from '../utils/i18nContext';
 
 interface SpeakerSettingsPanelProps {
   speakers: SpeakerConfig[];
@@ -18,11 +19,6 @@ const SPEAKER_ACCENT: Record<SpeakerId, { heading: string; hover: string }> = {
   'Speaker 3': { heading: 'text-emerald-400', hover: 'hover:text-emerald-300' },
 };
 
-const GENDER_GROUPS: Array<{ gender: VoiceGender; label: string }> = [
-  { gender: 'female', label: 'Perempuan' },
-  { gender: 'male', label: 'Laki-laki' },
-];
-
 function VoiceSelect({
   id,
   value,
@@ -32,6 +28,11 @@ function VoiceSelect({
   value: string;
   onChange: (voice: string) => void;
 }) {
+  const { t } = useI18n();
+  const genderGroups: Array<{ gender: VoiceGender; label: string }> = [
+    { gender: 'female', label: t('genderFemale') },
+    { gender: 'male', label: t('genderMale') },
+  ];
   return (
     <select
       id={id}
@@ -39,7 +40,7 @@ function VoiceSelect({
       onChange={(e) => onChange(e.target.value)}
       className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#0B0F17] text-slate-100 border border-slate-700/80 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus:border-sky-400 transition-colors"
     >
-      {GENDER_GROUPS.map((group) => (
+      {genderGroups.map((group) => (
         <optgroup key={group.gender} label={group.label}>
           {PREBUILT_VOICES.filter((voice) => voice.gender === group.gender).map(
             (voice) => (
@@ -60,18 +61,18 @@ export function SpeakerSettingsPanel({
   onSpeakerStyleChange,
   onInsertSpeakerLabel,
 }: SpeakerSettingsPanelProps) {
+  const { t } = useI18n();
   return (
     <aside
-      aria-label="Pengaturan Speaker"
+      aria-label={t('speakerSettingsAria')}
       className="w-full lg:w-[340px] shrink-0 bg-[#111827] border border-slate-800/90 rounded-xl p-5 flex flex-col gap-6"
     >
       <div>
         <h2 className="text-base font-semibold text-slate-100 tracking-tight">
-          Pengaturan Speaker
+          {t('speakerSettingsTitle')}
         </h2>
         <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-          Pilih prebuilt voice dan gaya bicara default untuk masing-masing pembicara.
-          Suara dikelompokkan Perempuan / Laki-laki.
+          {t('speakerSettingsDesc')}
         </p>
       </div>
 
@@ -96,7 +97,7 @@ export function SpeakerSettingsPanel({
                 onClick={() => onInsertSpeakerLabel(config.speaker)}
                 className={`min-h-[32px] text-xs font-medium text-slate-300 ${accent.hover} transition-colors px-2.5 py-1 rounded bg-slate-800/70 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400`}
               >
-                + Sisipkan Label
+                {t('insertLabel')}
               </button>
             </div>
 
@@ -105,7 +106,7 @@ export function SpeakerSettingsPanel({
                 htmlFor={`speaker-${speakerNumber}-voice`}
                 className="block text-xs font-medium text-slate-300"
               >
-                Prebuilt Voice
+                {t('prebuiltVoice')}
               </label>
               <VoiceSelect
                 id={`speaker-${speakerNumber}-voice`}
@@ -119,7 +120,7 @@ export function SpeakerSettingsPanel({
                 htmlFor={`speaker-${speakerNumber}-style`}
                 className="block text-xs font-medium text-slate-300"
               >
-                Style Default
+                {t('defaultStyle')}
               </label>
               <input
                 id={`speaker-${speakerNumber}-style`}
