@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
-[![Version](https://img.shields.io/badge/version-0.1.1%20Beta-blue)](https://dialoq-studio.pages.dev)
+[![Version](https://img.shields.io/badge/version-0.1.2%20Beta-blue)](https://dialoq-studio.pages.dev)
 
 **[Dùng thử ngay → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
@@ -14,7 +14,7 @@ Dialoq Studio là studio Text-to-Speech (TTS) đa giọng nói trên trình duy�
 Gemini), đặt giọng nói và phong cách nói cho từng người, tạo âm thanh,
 rồi nghe và tải về dưới dạng file **WAV (24 kHz, 16-bit mono)**.
 
-> **Beta v0.1.1** — một trang duy nhất, không cần tài khoản, không có máy chủ
+> **Beta v0.1.2** — một trang duy nhất, không cần tài khoản, không có máy chủ
 > riêng lưu dữ liệu. API key của bạn (Bring Your Own Key) chỉ được lưu trong
 > `localStorage` của trình duyệt và gửi trực tiếp tới Google — không bao giờ
 > được lưu trên máy chủ.
@@ -107,7 +107,7 @@ bun run lint    # tsc --noEmit
 - `src/utils/generateAudio.ts` — yêu cầu tạo âm thanh với giới hạn 120 giây
   và hỗ trợ hủy (AbortController).
 
-## ⚠️ Giới hạn (Beta v0.1.1)
+## ⚠️ Giới hạn (Beta v0.1.2)
 
 - Một file âm thanh duy nhất cho toàn bộ đoạn hội thoại — chưa có xuất từng
   lượt.

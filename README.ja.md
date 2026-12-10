@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
-[![Version](https://img.shields.io/badge/version-0.1.1%20Beta-blue)](https://dialoq-studio.pages.dev)
+[![Version](https://img.shields.io/badge/version-0.1.2%20Beta-blue)](https://dialoq-studio.pages.dev)
 
 **[今すぐ試す → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
@@ -14,7 +14,7 @@ Dialoq Studio は、**Gemini 3.8 Flash TTS** を搭載したブラウザ上の
 Gemini API の制限）、各スピーカーの声と話し方を設定し、生成して、結果を
 **WAV ファイル（24 kHz、16-bit モノラル）**として聴いてダウンロードできます。
 
-> **Beta v0.1.1** — シングルページ、アカウント不要、データを保存する独自
+> **Beta v0.1.2** — シングルページ、アカウント不要、データを保存する独自
 > サーバーはありません。あなたの API キー（Bring Your Own Key）はブラウザの
 > `localStorage` にのみ保存され、Google に直接送信されます。サーバーに
 > 保存されることは決してありません。
@@ -112,7 +112,7 @@ bun run lint    # tsc --noEmit
 - `src/utils/generateAudio.ts` — 120 秒のタイムアウトとキャンセル対応
   （AbortController）付きの生成リクエスト。
 
-## ⚠️ 制限事項（Beta v0.1.1）
+## ⚠️ 制限事項（Beta v0.1.2）
 
 - 会話全体で 1 つの結合音声ファイル — ターンごとのエクスポートはまだ
   ありません。

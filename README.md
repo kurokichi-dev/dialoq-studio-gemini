@@ -4,7 +4,7 @@ Read in: [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [
 
 [![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
-[![Version](https://img.shields.io/badge/version-0.1.1%20Beta-blue)](https://dialoq-studio.pages.dev)
+[![Version](https://img.shields.io/badge/version-0.1.2%20Beta-blue)](https://dialoq-studio.pages.dev)
 
 **[Try it live → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
@@ -14,7 +14,7 @@ slots** (any **2 speakers per generate** — a Gemini API limit), set each
 speaker's voice and speaking style, generate, then listen and download
 the result as a **WAV file (24 kHz, 16-bit mono)**.
 
-> **Beta v0.1.1** — a single page, no account, no server of its own for data.
+> **Beta v0.1.2** — a single page, no account, no server of its own for data.
 > Your API key (Bring Your Own Key) is only stored in the browser's
 > `localStorage` and sent directly to Google — it is never stored on a server.
 
@@ -105,7 +105,7 @@ bun run lint    # tsc --noEmit
 - `src/utils/generateAudio.ts` — generate request with a 120-second timeout
   and cancellation support (AbortController).
 
-## ⚠️ Limitations (Beta v0.1.1)
+## ⚠️ Limitations (Beta v0.1.2)
 
 - A single combined audio file for the whole dialogue — no per-turn export yet.
 - One generate supports at most **2 speakers** (a Gemini API limit). A

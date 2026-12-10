@@ -19,7 +19,7 @@ Thank you for wanting to contribute! The flow is short:
 
 ## Things to keep in mind
 
-- This project is still **Beta v0.1.1** — small, focused changes are preferred
+- This project is still **Beta v0.1.2** — small, focused changes are preferred
   over a big refactor all at once.
 - Never commit API keys, secrets, or any `.env` file.
 - The user's API key (BYOK) is never stored on the server — keep that
