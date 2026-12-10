@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
-[![Version](https://img.shields.io/badge/version-0.1.1%20Beta-blue)](https://dialoq-studio.pages.dev)
+[![Version](https://img.shields.io/badge/version-0.1.2%20Beta-blue)](https://dialoq-studio.pages.dev)
 
 **[立即体验 → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
@@ -14,7 +14,7 @@ Dialoq Studio 是一款基于浏览器的多说话人文本转语音（TTS）工
 说话风格，生成音频，然后收听并下载为
 **WAV 文件（24 kHz、16 位单声道）**。
 
-> **Beta v0.1.1** — 单页应用，无需账号，没有用于存储数据的自有服务器。
+> **Beta v0.1.2** — 单页应用，无需账号，没有用于存储数据的自有服务器。
 > 你的 API 密钥（Bring Your Own Key）仅保存在浏览器的 `localStorage` 中，
 > 并直接发送给 Google——绝不会存储在服务器上。
 
@@ -100,7 +100,7 @@ bun run lint    # tsc --noEmit
 - `src/utils/generateAudio.ts` — 带 120 秒超时和取消支持（AbortController）
   的生成请求。
 
-## ⚠️ 限制（Beta v0.1.1）
+## ⚠️ 限制（Beta v0.1.2）
 
 - 整段对话只有一个合并音频文件——暂不支持按轮次导出。
 - 每次生成最多支持 **2 位说话人**（Gemini API 的限制）。只有一位说话人
