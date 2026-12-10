@@ -109,8 +109,7 @@ bun run lint    # tsc --noEmit
 
 ## ⚠️ Giới hạn (Beta v0.1.2)
 
-- Một file âm thanh duy nhất cho toàn bộ đoạn hội thoại — chưa có xuất từng
-  lượt.
+- Âm thanh có thể tải xuống dưới dạng một file duy nhất cho toàn bộ đoạn hội thoại, hoặc từng lượt dưới dạng các file được đánh số (01.wav, 02.wav, ...) đóng gói trong một file ZIP.
 - Mỗi lần tạo hỗ trợ tối đa **2 người nói** (giới hạn của API Gemini).
   Kịch bản chỉ có một người nói được tạo tự động ở chế độ single-voice;
   kịch bản có 3 người nói phải chia thành hai lần tạo.

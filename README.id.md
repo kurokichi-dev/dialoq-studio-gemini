@@ -108,7 +108,7 @@ bun run lint    # tsc --noEmit
 
 ## ⚠️ Batasan (Beta v0.1.2)
 
-- Satu file audio gabungan untuk seluruh dialog — belum ada export per-turn.
+- Audio bisa diunduh sebagai satu file gabungan untuk seluruh dialog, atau per turn sebagai file bernomor (01.wav, 02.wav, ...) yang dibungkus satu ZIP.
 - Satu generate mendukung maksimal **2 speaker** (batas API Gemini).
   Naskah satu speaker di-generate otomatis dalam mode single-voice; naskah
   3 speaker harus dibagi menjadi dua generate.

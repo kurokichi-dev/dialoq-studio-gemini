@@ -107,7 +107,7 @@ bun run lint    # tsc --noEmit
 
 ## ⚠️ Limitations (Beta v0.1.2)
 
-- A single combined audio file for the whole dialogue — no per-turn export yet.
+- Audio can be downloaded as one combined file for the whole dialogue, or per turn as numbered files (01.wav, 02.wav, ...) bundled in one ZIP.
 - One generate supports at most **2 speakers** (a Gemini API limit). A
   script with only one speaker is generated in single-voice mode
   automatically; a script with 3 speakers must be split into two generates.
