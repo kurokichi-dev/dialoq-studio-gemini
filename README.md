@@ -9,8 +9,9 @@ Read in: [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [
 **[Try it live → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
 Dialoq Studio is a multi-speaker Text-to-Speech (TTS) studio in the browser,
-powered by **Gemini 3.8 Flash TTS**. Write a dialogue with up to **3 speakers**,
-set each speaker's voice and speaking style, generate, then listen and download
+powered by **Gemini 3.8 Flash TTS**. Write a dialogue with up to **3 speaker
+slots** (any **2 speakers per generate** — a Gemini API limit), set each
+speaker's voice and speaking style, generate, then listen and download
 the result as a **WAV file (24 kHz, 16-bit mono)**.
 
 > **Beta v0.1** — a single page, no account, no server of its own for data.
@@ -19,7 +20,9 @@ the result as a **WAV file (24 kHz, 16-bit mono)**.
 
 ## ✨ Features
 
-- **3 speakers** in one dialogue, each with its own voice and style
+- **3 speaker slots** in one dialogue, each with its own voice and style
+  (a single generate uses at most **2 speakers** — the Gemini API limit;
+  lines from the same speaker in a row are merged automatically)
 - **30 Gemini prebuilt voices**, grouped into **Female (14)** and **Male (16)**
 - **Vocal tags** — insert `<chuckle>`, `<sigh>`, `<laugh>`, pauses, and more
   directly in the script
@@ -105,6 +108,9 @@ bun run lint    # tsc --noEmit
 ## ⚠️ Limitations (Beta v0.1)
 
 - A single combined audio file for the whole dialogue — no per-turn export yet.
+- One generate supports at most **2 speakers** (a Gemini API limit). A
+  script with only one speaker is generated in single-voice mode
+  automatically; a script with 3 speakers must be split into two generates.
 - Scripts are limited to **5,000 characters**; generate requests are limited
   to **120 seconds**.
 - The model is hardcoded to `gemini-3.8-flash-tts`; no other model can be

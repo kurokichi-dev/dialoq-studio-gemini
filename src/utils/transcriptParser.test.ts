@@ -4,6 +4,7 @@ import {
   parseTranscript,
   buildTtsRequestPayload,
   getTranscriptLimitError,
+  mergeConsecutiveSameSpeakerTurns,
   stableTurnId,
   TRANSCRIPT_MAX_CHARS,
   PREBUILT_VOICES,
@@ -153,9 +154,12 @@ test('buildTtsRequestPayload applies per-turn customStyle override over default 
   ]);
 });
 
-test('buildTtsRequestPayload sends all three speaker voice configs', () => {
+test('buildTtsRequestPayload sends speaker voice configs (turns dibatasi maks 2 speaker)', () => {
+  // Payload boleh membawa konfigurasi ketiga speaker (server yang
+  // memfilter ke speaker yang dipakai), tapi TURN-nya maksimal 2 speaker
+  // berbeda — naskah 3 speaker ditolak di test terpisah.
   const turns = parseTranscript(
-    'Speaker 1: Halo Nek! Speaker 2: Hai Cu. Speaker 3: Bapak ikut nimbrung ya.'
+    'Speaker 1: Halo Nek! Speaker 2: Hai Cu. Speaker 1: Bapak ikut nimbrung ya.'
   );
 
   const result = buildTtsRequestPayload({ turns, speakers: THREE_SPEAKER_CONFIGS });
@@ -164,8 +168,8 @@ test('buildTtsRequestPayload sends all three speaker voice configs', () => {
   assert.ok(result.payload);
   assert.equal(result.payload.turns.length, 3);
   assert.deepEqual(result.payload.turns[2].speechMetadata, {
-    speaker: 'Speaker 3',
-    style: 'calm, firm middle-aged father figure',
+    speaker: 'Speaker 1',
+    style: 'casual, witty young Indonesian storyteller',
   });
   assert.deepEqual(result.payload.speakers, [
     { speaker: 'Speaker 1', voiceName: 'Puck' },
@@ -196,20 +200,102 @@ test('customStyle follows turn content when transcript order changes (stable tur
   assert.equal(reordered[2].customStyle, '');
 });
 
-test('identical turns from the same speaker get distinct stable IDs', () => {
-  const turns = parseTranscript('Speaker 1: Halo! Speaker 1: Halo! Speaker 1: Halo!');
+test('identical turns from the same speaker get distinct stable IDs when NOT consecutive', () => {
+  // Turn kembar yang TIDAK berurutan tetap turn terpisah dengan ID berbeda.
+  const turns = parseTranscript('Speaker 1: Halo! Speaker 2: Hai. Speaker 1: Halo!');
   assert.equal(turns.length, 3);
-  assert.equal(new Set(turns.map((t) => t.id)).size, 3);
   assert.equal(turns[0].id, stableTurnId('Speaker 1', 'Halo!'));
-  assert.equal(turns[1].id, stableTurnId('Speaker 1', 'Halo!', 1));
-  assert.equal(turns[2].id, stableTurnId('Speaker 1', 'Halo!', 2));
+  assert.equal(turns[2].id, stableTurnId('Speaker 1', 'Halo!', 1));
+  assert.notEqual(turns[0].id, turns[2].id);
 
   // Style per kemunculan tetap terpisah walau teksnya sama
-  const styled = parseTranscript('Speaker 1: Halo! Speaker 1: Halo!', {
+  const styled = parseTranscript('Speaker 1: Halo! Speaker 2: Hai. Speaker 1: Halo!', {
     [stableTurnId('Speaker 1', 'Halo!', 1)]: 'angry, shouting',
   });
   assert.equal(styled[0].customStyle, '');
-  assert.equal(styled[1].customStyle, 'angry, shouting');
+  assert.equal(styled[2].customStyle, 'angry, shouting');
+});
+
+test('consecutive turns from the same speaker merge into one turn (bug Weem)', () => {
+  // Kasus pemicu bug: "Speaker 1: Haloo / Speaker 1: Haloo juga" membuat
+  // generate gagal 400 karena API menolak turn yang tidak bergantian.
+  const turns = parseTranscript('Speaker 1: Haloo\nSpeaker 1: Haloo juga');
+  assert.equal(turns.length, 1);
+  assert.equal(turns[0].speaker, 'Speaker 1');
+  assert.equal(turns[0].text, 'Haloo Haloo juga');
+  assert.equal(turns[0].index, 0);
+});
+
+test('mergeConsecutiveSameSpeakerTurns guarantees alternating speakers', () => {
+  const turns = parseTranscript(
+    'Speaker 1: A Speaker 1: B Speaker 2: C Speaker 2: D Speaker 1: E Speaker 3: F Speaker 3: G'
+  );
+  const merged = mergeConsecutiveSameSpeakerTurns(turns);
+  assert.deepEqual(
+    merged.map((t) => ({ speaker: t.speaker, text: t.text })),
+    [
+      { speaker: 'Speaker 1', text: 'A B' },
+      { speaker: 'Speaker 2', text: 'C D' },
+      { speaker: 'Speaker 1', text: 'E' },
+      { speaker: 'Speaker 3', text: 'F G' },
+    ]
+  );
+  // Invarian payload: tidak ada dua turn berurutan dengan speaker sama.
+  for (let i = 1; i < merged.length; i++) {
+    assert.notEqual(merged[i].speaker, merged[i - 1].speaker);
+  }
+  assert.deepEqual(
+    merged.map((t) => t.index),
+    [0, 1, 2, 3]
+  );
+});
+
+test('merged turn keeps the first non-empty custom style', () => {
+  // Kedua turn punya style berbeda -> style turn pertama menang.
+  const bothStyled = parseTranscript('Speaker 1: Halo! Speaker 1: Lagi!', {
+    [stableTurnId('Speaker 1', 'Halo!')]: 'cheerful',
+    [stableTurnId('Speaker 1', 'Lagi!')]: 'angry, shouting',
+  });
+  assert.equal(bothStyled.length, 1);
+  assert.equal(bothStyled[0].text, 'Halo! Lagi!');
+  assert.equal(bothStyled[0].customStyle, 'cheerful');
+
+  // Hanya turn kedua yang punya style -> style kedua dipakai, tidak hilang.
+  const secondStyled = parseTranscript('Speaker 1: Halo! Speaker 1: Lagi!', {
+    [stableTurnId('Speaker 1', 'Lagi!')]: 'whispering',
+  });
+  assert.equal(secondStyled.length, 1);
+  assert.equal(secondStyled[0].customStyle, 'whispering');
+});
+
+test('buildTtsRequestPayload rejects more than 2 distinct speakers (API limit)', () => {
+  const turns = parseTranscript(
+    'Speaker 1: Halo! Speaker 2: Hai. Speaker 3: Ikut ya.'
+  );
+
+  const resultId = buildTtsRequestPayload({ turns, speakers: THREE_SPEAKER_CONFIGS });
+  assert.equal(resultId.payload, null);
+  assert.match(resultId.error ?? '', /maksimal 2 speaker/);
+  assert.match(resultId.error ?? '', /3 speaker/);
+
+  const resultEn = buildTtsRequestPayload({
+    turns,
+    speakers: THREE_SPEAKER_CONFIGS,
+    locale: 'en',
+  });
+  assert.equal(resultEn.payload, null);
+  assert.match(resultEn.error ?? '', /at most 2 speakers/);
+});
+
+test('buildTtsRequestPayload builds a merged single-speaker payload (mode diputuskan server)', () => {
+  const turns = parseTranscript('Speaker 1: Haloo\nSpeaker 1: Haloo juga');
+  const result = buildTtsRequestPayload({ turns, speakers: TWO_SPEAKER_CONFIGS });
+
+  assert.equal(result.error, null);
+  assert.ok(result.payload);
+  assert.equal(result.payload.turns.length, 1);
+  assert.equal(result.payload.turns[0].speechMetadata.speaker, 'Speaker 1');
+  assert.equal(result.payload.turns[0].text, 'Haloo Haloo juga');
 });
 
 test('getTranscriptLimitError allows exactly the limit and flags anything above', () => {

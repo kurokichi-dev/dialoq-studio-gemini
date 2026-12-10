@@ -85,6 +85,168 @@ export function buildSpeakerVoiceConfigs(
   }));
 }
 
+/**
+ * Turn yang sudah divalidasi & dibersihkan — bentuk ini yang dipakai
+ * planTtsRequest untuk menentukan mode request.
+ */
+export interface SanitizedTurn {
+  text: string;
+  speechMetadata: {
+    speaker: SpeakerId;
+    style?: string;
+  };
+}
+
+/**
+ * Menggabungkan turn berurutan dari speaker yang sama (pertahanan lapis
+ * kedua — client baru sudah menggabung di parser, tapi client lama/cache
+ * atau pemanggil API langsung masih bisa mengirim turn berurutan).
+ * Aturan gabung & style sama seperti client: teks digabung dengan spasi,
+ * style custom pertama yang tidak kosong yang dipakai.
+ */
+export function mergeConsecutiveSameSpeakerTurns(
+  turns: SanitizedTurn[]
+): SanitizedTurn[] {
+  if (turns.length <= 1) {
+    return turns.map((turn) => ({
+      text: turn.text,
+      speechMetadata: { ...turn.speechMetadata },
+    }));
+  }
+
+  const merged: SanitizedTurn[] = [];
+  let current: SanitizedTurn | null = null;
+
+  for (const turn of turns) {
+    if (current && current.speechMetadata.speaker === turn.speechMetadata.speaker) {
+      // Anotasi eksplisit: tanpa ini tsc gagal inferensi sirkular (TS7022)
+      // karena `current` ditugaskan ulang di loop yang sama.
+      const style: string | undefined = (current.speechMetadata.style ?? '').trim()
+        ? current.speechMetadata.style
+        : turn.speechMetadata.style;
+      current = {
+        text: `${current.text} ${turn.text}`,
+        speechMetadata: {
+          speaker: current.speechMetadata.speaker,
+          ...(style ? { style } : {}),
+        },
+      };
+    } else {
+      if (current) merged.push(current);
+      current = {
+        text: turn.text,
+        speechMetadata: { ...turn.speechMetadata },
+      };
+    }
+  }
+  if (current) merged.push(current);
+  return merged;
+}
+
+export type TtsRequestMode = 'single' | 'multi';
+
+export interface PlannedTtsRequest {
+  mode: TtsRequestMode;
+  /** Parts siap kirim ke generateContent (mode single: tanpa field speaker). */
+  parts: Array<{
+    text: string;
+    speechMetadata?: { speaker?: SpeakerId; style?: string };
+  }>;
+  speechConfig: {
+    voiceConfig?: { prebuiltVoiceConfig: { voiceName: string } };
+    multiSpeakerVoiceConfig?: {
+      speakerVoiceConfigs: Array<{
+        speaker: SpeakerId;
+        voiceConfig: { prebuiltVoiceConfig: { voiceName: string } };
+      }>;
+    };
+  };
+}
+
+/**
+ * Menentukan mode request dari turn yang sudah digabung:
+ * - 1 speaker -> mode single (speechConfig.voiceConfig). multiSpeakerVoiceConfig
+ *   mengharuskan TEPAT 2 speaker (dokumen resmi Gemini: "Multi-speaker
+ *   requests require exactly two speakers"), jadi naskah satu speaker
+ *   TIDAK BOLEH dikirim lewat mode multi.
+ * - 2 speaker -> mode multi seperti semula.
+ * - >2 speaker -> error, tanpa panggilan API (maksimal 2 speaker per
+ *   generate; pengguna bisa memakai 2 dari 3 slot speaker, atau membagi
+ *   naskah menjadi dua generate).
+ */
+export function planTtsRequest(
+  turns: SanitizedTurn[],
+  speakers: IncomingSpeakerConfig[]
+): { plan: PlannedTtsRequest | null; error: string | null } {
+  const merged = mergeConsecutiveSameSpeakerTurns(turns);
+  const usedSpeakers = Array.from(
+    new Set(merged.map((t) => t.speechMetadata.speaker))
+  );
+
+  if (usedSpeakers.length > 2) {
+    return {
+      plan: null,
+      error: `Satu generate hanya mendukung maksimal 2 speaker. Naskah ini memakai ${usedSpeakers.length} speaker — pakai maksimal 2 speaker dalam satu generate, atau bagi naskah menjadi dua generate.`,
+    };
+  }
+
+  if (usedSpeakers.length === 1) {
+    const configs = buildSpeakerVoiceConfigs(speakers, usedSpeakers);
+    const unknownVoice = findUnknownVoice(configs);
+    if (unknownVoice !== null) {
+      return {
+        plan: null,
+        error: `Voice "${unknownVoice}" tidak dikenal. Pilih voice dari katalog Dialoq Studio.`,
+      };
+    }
+    return {
+      plan: {
+        mode: 'single',
+        parts: merged.map((turn) => ({
+          text: turn.text,
+          ...(turn.speechMetadata.style
+            ? { speechMetadata: { style: turn.speechMetadata.style } }
+            : {}),
+        })),
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: {
+              voiceName: configs[0].voiceConfig.prebuiltVoiceConfig.voiceName,
+            },
+          },
+        },
+      },
+      error: null,
+    };
+  }
+
+  const speakerVoiceConfigs = buildSpeakerVoiceConfigs(speakers, usedSpeakers);
+  const unknownVoice = findUnknownVoice(speakerVoiceConfigs);
+  if (unknownVoice !== null) {
+    return {
+      plan: null,
+      error: `Voice "${unknownVoice}" tidak dikenal. Pilih voice dari katalog Dialoq Studio.`,
+    };
+  }
+
+  return {
+    plan: {
+      mode: 'multi',
+      parts: merged.map((turn) => ({
+        text: turn.text,
+        speechMetadata: {
+          speaker: turn.speechMetadata.speaker,
+          ...(turn.speechMetadata.style ? { style: turn.speechMetadata.style } : {}),
+        },
+      })),
+      speechConfig: {
+        multiSpeakerVoiceConfig: { speakerVoiceConfigs },
+      },
+    },
+    error: null,
+  };
+}
+
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -325,17 +487,16 @@ export const onRequestPost: PagesFunction = async (context) => {
       );
     }
 
-    const usedSpeakers = Array.from(
-      new Set(sanitizedTurns.map((t) => t.speechMetadata.speaker))
-    );
-    const speakerVoiceConfigs = buildSpeakerVoiceConfigs(speakers, usedSpeakers);
-
-    // Tolak voice di luar katalog 30 voice sebelum memanggil Gemini.
-    const unknownVoice = findUnknownVoice(speakerVoiceConfigs);
-    if (unknownVoice !== null) {
+    // Tentukan mode single/multi + validasi voice SEBELUM memanggil Gemini.
+    // planTtsRequest menggabung turn berurutan speaker sama, memakai mode
+    // single bila hanya 1 speaker, dan menolak >2 speaker dengan pesan jelas.
+    const { plan, error: planError } = planTtsRequest(sanitizedTurns, speakers);
+    if (planError || !plan) {
       return jsonResponse(
         {
-          error: `Voice "${unknownVoice}" tidak dikenal. Pilih voice dari katalog Dialoq Studio.`,
+          error:
+            planError ??
+            'Tidak ada turn valid setelah validasi teks dan metadata speaker.',
         },
         400
       );
@@ -346,16 +507,12 @@ export const onRequestPost: PagesFunction = async (context) => {
       contents: [
         {
           role: 'user',
-          parts: sanitizedTurns,
+          parts: plan.parts,
         },
       ],
       config: {
         responseModalities: ['AUDIO'],
-        speechConfig: {
-          multiSpeakerVoiceConfig: {
-            speakerVoiceConfigs,
-          },
-        },
+        speechConfig: plan.speechConfig,
       },
     });
 
@@ -382,7 +539,7 @@ export const onRequestPost: PagesFunction = async (context) => {
     return jsonResponse({
       audioBase64: uint8ArrayToBase64(wavBytes),
       mimeType,
-      turnCount: sanitizedTurns.length,
+      turnCount: plan.parts.length,
       byteLength: wavBytes.length,
     });
   } catch (error: unknown) {

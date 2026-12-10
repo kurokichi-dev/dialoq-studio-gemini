@@ -5,7 +5,9 @@ import {
   buildSpeakerVoiceConfigs,
   ensureWavBytes,
   findUnknownVoice,
+  mergeConsecutiveSameSpeakerTurns,
   onRequestPost,
+  planTtsRequest,
   sanitizeUpstreamError,
   uint8ArrayToBase64,
   type EventContext,
@@ -102,6 +104,133 @@ test('findUnknownVoice accepts the 30 catalog voices and flags unknown ones', ()
     ]),
     'NotARealVoice'
   );
+});
+
+test('mergeConsecutiveSameSpeakerTurns merges runs and keeps alternation', () => {
+  const merged = mergeConsecutiveSameSpeakerTurns([
+    { text: 'Haloo', speechMetadata: { speaker: 'Speaker 1', style: 'casual' } },
+    { text: 'Haloo juga', speechMetadata: { speaker: 'Speaker 1', style: 'casual' } },
+    { text: 'Hai!', speechMetadata: { speaker: 'Speaker 2' } },
+    { text: 'Lagi.', speechMetadata: { speaker: 'Speaker 2', style: 'calm' } },
+  ]);
+  assert.deepEqual(merged, [
+    { text: 'Haloo Haloo juga', speechMetadata: { speaker: 'Speaker 1', style: 'casual' } },
+    { text: 'Hai! Lagi.', speechMetadata: { speaker: 'Speaker 2', style: 'calm' } },
+  ]);
+  // Style turn kedua dipakai bila turn pertama tidak punya style.
+  assert.equal(
+    mergeConsecutiveSameSpeakerTurns([
+      { text: 'A', speechMetadata: { speaker: 'Speaker 1' } },
+      { text: 'B', speechMetadata: { speaker: 'Speaker 1', style: 'whispering' } },
+    ])[0].speechMetadata.style,
+    'whispering'
+  );
+});
+
+test('planTtsRequest uses single-voice mode for a one-speaker transcript (bug Weem)', () => {
+  // Kasus pemicu bug: "Speaker 1: Haloo / Speaker 1: Haloo juga" — setelah
+  // digabung tinggal 1 turn 1 speaker; mode multi akan ditolak Google 400
+  // karena multiSpeakerVoiceConfig butuh TEPAT 2 speaker.
+  const { plan, error } = planTtsRequest(
+    [
+      { text: 'Haloo', speechMetadata: { speaker: 'Speaker 1', style: 'casual' } },
+      { text: 'Haloo juga', speechMetadata: { speaker: 'Speaker 1', style: 'casual' } },
+    ],
+    [{ speaker: 'Speaker 1', voiceName: 'Puck' }]
+  );
+
+  assert.equal(error, null);
+  assert.ok(plan);
+  assert.equal(plan.mode, 'single');
+  // Cek properti SEBELUM deepEqual: assert.strict deepEqual mempersempit
+  // (asserts actual is T) tipe objek yang dicek, jadi akses properti lain
+  // sesudahnya akan gagal tsc.
+  assert.equal(plan.parts[0].speechMetadata?.speaker, undefined);
+  assert.equal(plan.speechConfig.multiSpeakerVoiceConfig, undefined);
+  assert.deepEqual(plan.parts, [
+    { text: 'Haloo Haloo juga', speechMetadata: { style: 'casual' } },
+  ]);
+  assert.deepEqual(plan.speechConfig, {
+    voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } },
+  });
+});
+
+test('planTtsRequest uses multi-speaker mode for two alternating speakers', () => {
+  const { plan, error } = planTtsRequest(
+    [
+      { text: 'Halo Nek!', speechMetadata: { speaker: 'Speaker 1', style: 'casual' } },
+      { text: 'Hai Cu.', speechMetadata: { speaker: 'Speaker 2', style: 'calm' } },
+      { text: 'Serius nih.', speechMetadata: { speaker: 'Speaker 1', style: 'casual' } },
+    ],
+    [
+      { speaker: 'Speaker 1', voiceName: 'Puck' },
+      { speaker: 'Speaker 2', voiceName: 'Leda' },
+    ]
+  );
+
+  assert.equal(error, null);
+  assert.ok(plan);
+  assert.equal(plan.mode, 'multi');
+  assert.equal(plan.parts.length, 3);
+  // Cek properti SEBELUM deepEqual (alasan sama seperti test mode single).
+  assert.equal(plan.speechConfig.voiceConfig, undefined);
+  assert.deepEqual(plan.speechConfig, {
+    multiSpeakerVoiceConfig: {
+      speakerVoiceConfigs: [
+        { speaker: 'Speaker 1', voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } } },
+        { speaker: 'Speaker 2', voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Leda' } } },
+      ],
+    },
+  });
+});
+
+test('planTtsRequest rejects more than 2 distinct speakers without an API call', () => {
+  const { plan, error } = planTtsRequest(
+    [
+      { text: 'Halo!', speechMetadata: { speaker: 'Speaker 1' } },
+      { text: 'Hai.', speechMetadata: { speaker: 'Speaker 2' } },
+      { text: 'Ikut ya.', speechMetadata: { speaker: 'Speaker 3' } },
+    ],
+    [
+      { speaker: 'Speaker 1', voiceName: 'Puck' },
+      { speaker: 'Speaker 2', voiceName: 'Leda' },
+      { speaker: 'Speaker 3', voiceName: 'Charon' },
+    ]
+  );
+
+  assert.equal(plan, null);
+  assert.match(error ?? '', /maksimal 2 speaker/);
+  assert.match(error ?? '', /3 speaker/);
+});
+
+test('onRequestPost returns 400 for a three-speaker transcript without calling Gemini', async () => {
+  const req = new Request('http://localhost/api/generate', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-gemini-api-key': 'AIzaTestKey123',
+    },
+    body: JSON.stringify({
+      turns: [
+        { text: 'Halo!', speechMetadata: { speaker: 'Speaker 1' } },
+        { text: 'Hai.', speechMetadata: { speaker: 'Speaker 2' } },
+        { text: 'Ikut ya.', speechMetadata: { speaker: 'Speaker 3' } },
+      ],
+      speakers: [
+        { speaker: 'Speaker 1', voiceName: 'Puck' },
+        { speaker: 'Speaker 2', voiceName: 'Leda' },
+        { speaker: 'Speaker 3', voiceName: 'Charon' },
+      ],
+    }),
+  });
+
+  // Tanpa stub Gemini: bila handler sampai memanggil generateContent dengan
+  // key palsu, request jaringan akan gagal — test ini hanya lolos bila
+  // penolakan terjadi SEBELUM panggilan API.
+  const res = await onRequestPost(createContext(req));
+  assert.equal(res.status, 400);
+  const data = (await res.json()) as { error: string };
+  assert.match(data.error, /maksimal 2 speaker/);
 });
 
 test('onRequestPost returns 400 for an unknown voice without calling Gemini', async () => {

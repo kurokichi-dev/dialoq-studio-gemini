@@ -9,7 +9,8 @@ Baca dalam: [English](README.md) · [Tiếng Việt](README.vi.md) · [日本語
 **[Coba langsung → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
 Dialoq Studio adalah studio Text-to-Speech (TTS) multi-speaker di browser,
-ditenagai **Gemini 3.8 Flash TTS**. Tulis dialog hingga **3 speaker**, atur
+ditenagai **Gemini 3.8 Flash TTS**. Tulis dialog hingga **3 slot speaker**
+(maksimal **2 speaker per generate** — batas API Gemini), atur
 voice dan gaya bicara masing-masing speaker, generate, lalu dengarkan dan
 unduh hasilnya sebagai file **WAV (24 kHz, 16-bit mono)**.
 
@@ -19,8 +20,9 @@ unduh hasilnya sebagai file **WAV (24 kHz, 16-bit mono)**.
 
 ## ✨ Fitur
 
-- **3 speaker** dalam satu dialog, masing-masing dengan voice dan gaya
-  bicara sendiri
+- **3 slot speaker** dalam satu dialog, masing-masing dengan voice dan gaya
+  bicara sendiri (satu generate memakai maksimal **2 speaker** — batas API
+  Gemini; baris berurutan dari speaker yang sama digabung otomatis)
 - **30 prebuilt voice Gemini**, dikelompokkan menjadi **Perempuan (14)**
   dan **Laki-laki (16)**
 - **Vocal tags** — sisipkan `<chuckle>`, `<sigh>`, `<laugh>`, jeda, dan
@@ -107,6 +109,9 @@ bun run lint    # tsc --noEmit
 ## ⚠️ Batasan (Beta v0.1)
 
 - Satu file audio gabungan untuk seluruh dialog — belum ada export per-turn.
+- Satu generate mendukung maksimal **2 speaker** (batas API Gemini).
+  Naskah satu speaker di-generate otomatis dalam mode single-voice; naskah
+  3 speaker harus dibagi menjadi dua generate.
 - Naskah dibatasi **5.000 karakter**; request generate dibatasi **120 detik**.
 - Model di-hardcode ke `gemini-3.8-flash-tts`; belum bisa memilih model lain.
 - Endpoint `/api/generate` tanpa rate limit; jangan deploy publik tanpa

@@ -168,6 +168,7 @@ Mendukung baris baru maupun inline dalam satu paragraf, serta vocal tags seperti
   noAudioEmpty:
     'Belum ada audio — hasil generate akan muncul di sini, lengkap dengan pemutar dan tombol Download .WAV.',
   audioResultTitle: 'Hasil Suara Multi-Speaker',
+  audioResultTitleSingle: 'Hasil Suara Satu Speaker',
   playbackProgressAria: 'Progress pemutaran audio',
   playAudio: 'Play audio',
   pauseAudio: 'Pause audio',
@@ -187,6 +188,8 @@ Mendukung baris baru maupun inline dalam satu paragraf, serta vocal tags seperti
   errorNoValidDialogue:
     'Tidak ada dialog yang valid. Gunakan format "Speaker 1: ...", "Speaker 2: ..." atau "Speaker 3: ..." pada transcript.',
   errorMissingVoice: 'Pilih voice untuk {speaker} terlebih dahulu.',
+  errorTooManySpeakers:
+    'Satu generate hanya mendukung maksimal 2 speaker. Naskah ini memakai {count} speaker — pakai maksimal 2 speaker dalam satu generate, atau bagi naskah menjadi dua generate.',
 };
 
 // Tanpa `as const`: nilai melebar ke `string` supaya kamus `en` bisa memakai
@@ -281,6 +284,7 @@ Supports new lines or inline text in one paragraph, plus vocal tags like <short 
   noAudioEmpty:
     'No audio yet — generated results will appear here, with a player and a Download .WAV button.',
   audioResultTitle: 'Multi-Speaker Audio Result',
+  audioResultTitleSingle: 'Single-Speaker Audio Result',
   playbackProgressAria: 'Audio playback progress',
   playAudio: 'Play audio',
   pauseAudio: 'Pause audio',
@@ -300,6 +304,8 @@ Supports new lines or inline text in one paragraph, plus vocal tags like <short 
   errorNoValidDialogue:
     'No valid dialogue. Use the "Speaker 1: ...", "Speaker 2: ..." or "Speaker 3: ..." format in the transcript.',
   errorMissingVoice: 'Choose a voice for {speaker} first.',
+  errorTooManySpeakers:
+    'One generate supports at most 2 speakers. This transcript uses {count} speakers — use at most 2 speakers in one generate, or split the transcript into two generates.',
 };
 
 export const STRINGS: Record<Locale, Messages> = {

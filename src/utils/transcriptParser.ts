@@ -177,10 +177,75 @@ export interface BuildPayloadResult {
 }
 
 /**
+ * Menggabungkan turn berurutan dari speaker yang sama menjadi satu turn.
+ *
+ * API multi-speaker Gemini menolak request yang turn-nya tidak bergantian
+ * dan mengharuskan TEPAT 2 speaker terkonfigurasi — naskah seperti
+ * "Speaker 1: Haloo / Speaker 1: Haloo juga" dikirim apa adanya akan
+ * ditolak Google 400 ("Permintaan tidak valid"). Menggabungkan teksnya
+ * dengan spasi membuat urutan turn selalu bergantian, sesuai maksud
+ * pengguna (speaker yang sama melanjutkan bicara).
+ *
+ * Dipakai di akhir parseTranscript agar tab Parsed Turns menampilkan
+ * persis apa yang dikirim ke API.
+ *
+ * Aturan style: style custom pertama yang tidak kosong di dalam rangkaian
+ * yang digabung yang dipakai — style turn pertama menang bila keduanya
+ * terisi; style turn kedua dipakai bila turn pertama tidak punya.
+ * ID dihitung ulang dari teks gabungan supaya tetap stabil.
+ */
+export function mergeConsecutiveSameSpeakerTurns(turns: ParsedTurn[]): ParsedTurn[] {
+  if (turns.length <= 1) {
+    return turns.map((turn, index) => ({ ...turn, index }));
+  }
+
+  const runs: ParsedTurn[] = [];
+  let current: ParsedTurn | null = null;
+
+  for (const turn of turns) {
+    if (current && current.speaker === turn.speaker) {
+      // Anotasi eksplisit: tanpa ini tsc gagal inferensi sirkular (TS7022)
+      // karena `current` ditugaskan ulang di loop yang sama.
+      const customStyle: string = (current.customStyle ?? '').trim()
+        ? (current.customStyle ?? '')
+        : (turn.customStyle ?? '');
+      current = {
+        id: current.id,
+        index: current.index,
+        speaker: current.speaker,
+        text: `${current.text} ${turn.text}`,
+        customStyle,
+      };
+    } else {
+      if (current) runs.push(current);
+      current = { ...turn };
+    }
+  }
+  if (current) runs.push(current);
+
+  // ID stabil dari isi gabungan + penomoran ulang.
+  const seenIdentical = new Map<string, number>();
+  return runs.map((turn, index) => {
+    const identicalKey = `${turn.speaker}\n${turn.text}`;
+    const occurrence = seenIdentical.get(identicalKey) ?? 0;
+    seenIdentical.set(identicalKey, occurrence + 1);
+    return {
+      ...turn,
+      id: stableTurnId(turn.speaker, turn.text, occurrence),
+      index,
+    };
+  });
+}
+
+/**
  * Strips markdown transcript headers (e.g. "## Transcript:") and parses
  * Speaker 1: / Speaker 2: / Speaker 3: segments whether separated by newlines
  * or inline within a single paragraph. Preserves inline vocal tags like
  * <short pause>, <long pause>, <chuckle>, <sigh>, <gasp>, and |mhm|.
+ *
+ * Turn berurutan dari speaker yang sama digabung menjadi satu turn
+ * (lihat mergeConsecutiveSameSpeakerTurns) — API Gemini menolak turn
+ * yang tidak bergantian.
  */
 export function parseTranscript(
   rawInput: string,
@@ -256,7 +321,8 @@ export function parseTranscript(
     });
   }
 
-  return turns;
+  // Gabung turn berurutan speaker sama — lihat mergeConsecutiveSameSpeakerTurns.
+  return mergeConsecutiveSameSpeakerTurns(turns);
 }
 
 /**
@@ -285,6 +351,20 @@ export function buildTtsRequestPayload(params: {
       payload: null,
       error: formatMessage(STRINGS[locale].errorMissingVoice, {
         speaker: missingVoice.speaker,
+      }),
+    };
+  }
+
+  // API multi-speaker Gemini mengharuskan TEPAT 2 speaker terkonfigurasi
+  // (dokumen resmi: "Multi-speaker requests require exactly two speakers").
+  // Tolak sejak di client dengan pesan yang jelas, jangan biarkan request
+  // jalan lalu gagal 400 dengan pesan generik.
+  const distinctSpeakers = new Set(turns.map((t) => t.speaker));
+  if (distinctSpeakers.size > 2) {
+    return {
+      payload: null,
+      error: formatMessage(STRINGS[locale].errorTooManySpeakers, {
+        count: formatCount(distinctSpeakers.size, locale),
       }),
     };
   }

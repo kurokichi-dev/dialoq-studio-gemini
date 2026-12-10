@@ -139,6 +139,13 @@ function AppShell() {
     [transcript, customStyles]
   );
 
+  // Jumlah speaker berbeda yang dipakai — judul hasil audio menyesuaikan:
+  // naskah 1 speaker digenerate lewat mode single-voice, bukan multi-speaker.
+  const usedSpeakerCount = useMemo(
+    () => new Set(parsedTurns.map((turn) => turn.speaker)).size,
+    [parsedTurns]
+  );
+
   // Clean up object URLs to prevent memory leaks
   useEffect(() => {
     return () => {
@@ -469,6 +476,7 @@ function AppShell() {
                 audioUrl={audioUrl}
                 errorMessage={errorMessage}
                 lastTurnCount={lastTurnCount}
+                speakerCount={usedSpeakerCount}
                 onGenerate={handleGenerateAudio}
                 onCancel={handleCancelGenerate}
               />

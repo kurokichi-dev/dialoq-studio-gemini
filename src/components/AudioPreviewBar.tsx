@@ -10,6 +10,8 @@ interface AudioPreviewBarProps {
   audioUrl: string | null;
   errorMessage: string | null;
   lastTurnCount: number | null;
+  /** Jumlah speaker berbeda di naskah — 1 berarti hasil single-speaker. */
+  speakerCount: number;
   onGenerate: () => void;
   onCancel: () => void;
 }
@@ -21,6 +23,7 @@ export function AudioPreviewBar({
   audioUrl,
   errorMessage,
   lastTurnCount,
+  speakerCount,
   onGenerate,
   onCancel,
 }: AudioPreviewBarProps) {
@@ -185,7 +188,7 @@ export function AudioPreviewBar({
             <div className="flex-1 min-w-0 space-y-1">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="text-slate-300 font-medium truncate">
-                  {t('audioResultTitle')}{lastTurnCount ? ` · ${lastTurnCount} turns` : ''}
+                  {speakerCount === 1 ? t('audioResultTitleSingle') : t('audioResultTitle')}{lastTurnCount ? ` · ${lastTurnCount} turns` : ''}
                 </span>
                 <span className="font-mono tabular-nums text-slate-400 shrink-0">
                   {formatTime(currentTime)} / {formatTime(duration)}
