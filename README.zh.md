@@ -4,22 +4,25 @@
 
 [![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
-[![Version](https://img.shields.io/badge/version-0.1.0%20Beta-blue)](https://dialoq-studio.pages.dev)
+[![Version](https://img.shields.io/badge/version-0.1.1%20Beta-blue)](https://dialoq-studio.pages.dev)
 
 **[立即体验 → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
 Dialoq Studio 是一款基于浏览器的多说话人文本转语音（TTS）工作室，由
-**Gemini 3.8 Flash TTS** 驱动。编写最多包含 **3 位说话人**的对话，为每位
-说话人设置声音和说话风格，生成音频，然后收听并下载为
+**Gemini 3.8 Flash TTS** 驱动。编写最多包含 **3 位说话人**（每次生成最多
+使用 **2 位说话人**——Gemini API 的限制）的对话，为每位说话人设置声音和
+说话风格，生成音频，然后收听并下载为
 **WAV 文件（24 kHz、16 位单声道）**。
 
-> **Beta v0.1** — 单页应用，无需账号，没有用于存储数据的自有服务器。
+> **Beta v0.1.1** — 单页应用，无需账号，没有用于存储数据的自有服务器。
 > 你的 API 密钥（Bring Your Own Key）仅保存在浏览器的 `localStorage` 中，
 > 并直接发送给 Google——绝不会存储在服务器上。
 
 ## ✨ 功能
 
 - **3 位说话人**同处一段对话，每位说话人都有自己的声音和风格
+  （每次生成最多使用 **2 位说话人**——Gemini API 的限制；同一说话人的
+  连续轮次会自动合并）
 - **30 个 Gemini 预置声音**，分为**女性（14）**和**男性（16）**两组
 - **发声标签** — 可直接在脚本中插入 `<chuckle>`、`<sigh>`、`<laugh>`、
   停顿等
@@ -30,7 +33,7 @@ Dialoq Studio 是一款基于浏览器的多说话人文本转语音（TTS）工
   （界面中显示为 "Batal"）取消
 - **脚本 5,000 字符上限** — 超出上限的生成请求会被拒绝并给出明确提示
   （文本绝不会被静默截断）
-- **32 个单元测试** — 解析器、API 密钥、工作区、WAV、生成和服务端
+- **50 个单元测试** — 解析器、API 密钥、工作区、WAV、生成和服务端
 
 ## 🚀 使用方法
 
@@ -74,7 +77,7 @@ bun run dev     # 打开 http://localhost:3000
 
 ```bash
 bun run build   # 构建生产版本到 dist/
-bun test        # 32 个单元测试（解析器、API 密钥、工作区、WAV、生成、服务端）
+bun test        # 50 个单元测试（解析器、API 密钥、工作区、WAV、生成、服务端）
 bun run lint    # tsc --noEmit
 ```
 
@@ -97,9 +100,11 @@ bun run lint    # tsc --noEmit
 - `src/utils/generateAudio.ts` — 带 120 秒超时和取消支持（AbortController）
   的生成请求。
 
-## ⚠️ 限制（Beta v0.1）
+## ⚠️ 限制（Beta v0.1.1）
 
 - 整段对话只有一个合并音频文件——暂不支持按轮次导出。
+- 每次生成最多支持 **2 位说话人**（Gemini API 的限制）。只有一位说话人
+  的脚本会自动以单语音模式生成；包含 3 位说话人的脚本需要分成两次生成。
 - 脚本限制为 **5,000 字符**；生成请求限制为 **120 秒**。
 - 模型硬编码为 `gemini-3.8-flash-tts`；暂不能选择其他模型。
 - `/api/generate` 端点没有速率限制；如果使用共享密钥，请勿在没有额外

@@ -4,7 +4,7 @@ Baca dalam: [English](README.md) · [Tiếng Việt](README.vi.md) · [日本語
 
 [![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
-[![Version](https://img.shields.io/badge/version-0.1.0%20Beta-blue)](https://dialoq-studio.pages.dev)
+[![Version](https://img.shields.io/badge/version-0.1.1%20Beta-blue)](https://dialoq-studio.pages.dev)
 
 **[Coba langsung → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
@@ -14,7 +14,7 @@ ditenagai **Gemini 3.8 Flash TTS**. Tulis dialog hingga **3 slot speaker**
 voice dan gaya bicara masing-masing speaker, generate, lalu dengarkan dan
 unduh hasilnya sebagai file **WAV (24 kHz, 16-bit mono)**.
 
-> **Beta v0.1** — satu halaman, tanpa akun, tanpa server sendiri untuk data.
+> **Beta v0.1.1** — satu halaman, tanpa akun, tanpa server sendiri untuk data.
 > API key milikmu (Bring Your Own Key) hanya tersimpan di `localStorage`
 > browser dan dikirim langsung ke Google — tidak pernah disimpan di server.
 
@@ -36,7 +36,7 @@ unduh hasilnya sebagai file **WAV (24 kHz, 16-bit mono)**.
   dibatalkan lewat tombol **Batal**
 - **Batas naskah 5.000 karakter** — generate di atas batas ditolak dengan
   pesan yang jelas (teks tidak pernah dipotong diam-diam)
-- **32 unit test** — parser, API key, workspace, WAV, generate, dan server
+- **50 unit test** — parser, API key, workspace, WAV, generate, dan server
 
 ## 🚀 Cara pakai
 
@@ -81,7 +81,7 @@ jadi generate langsung jalan tanpa deploy.
 
 ```bash
 bun run build   # production build ke dist/
-bun test        # 32 unit test (parser, API key, workspace, WAV, generate, server)
+bun test        # 50 unit test (parser, API key, workspace, WAV, generate, server)
 bun run lint    # tsc --noEmit
 ```
 
@@ -106,7 +106,7 @@ bun run lint    # tsc --noEmit
 - `src/utils/generateAudio.ts` — request generate dengan timeout 120 detik
   dan dukungan pembatalan (AbortController).
 
-## ⚠️ Batasan (Beta v0.1)
+## ⚠️ Batasan (Beta v0.1.1)
 
 - Satu file audio gabungan untuk seluruh dialog — belum ada export per-turn.
 - Satu generate mendukung maksimal **2 speaker** (batas API Gemini).

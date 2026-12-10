@@ -4,16 +4,17 @@
 
 [![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
-[![Version](https://img.shields.io/badge/version-0.1.0%20Beta-blue)](https://dialoq-studio.pages.dev)
+[![Version](https://img.shields.io/badge/version-0.1.1%20Beta-blue)](https://dialoq-studio.pages.dev)
 
 **[Dùng thử ngay → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
 Dialoq Studio là studio Text-to-Speech (TTS) đa giọng nói trên trình duyệt,
 được hỗ trợ bởi **Gemini 3.8 Flash TTS**. Viết đoạn hội thoại với tối đa
-**3 người nói**, đặt giọng nói và phong cách nói cho từng người, tạo âm thanh,
+**3 người nói** (mỗi lần tạo dùng tối đa **2 người nói** — giới hạn của API
+Gemini), đặt giọng nói và phong cách nói cho từng người, tạo âm thanh,
 rồi nghe và tải về dưới dạng file **WAV (24 kHz, 16-bit mono)**.
 
-> **Beta v0.1** — một trang duy nhất, không cần tài khoản, không có máy chủ
+> **Beta v0.1.1** — một trang duy nhất, không cần tài khoản, không có máy chủ
 > riêng lưu dữ liệu. API key của bạn (Bring Your Own Key) chỉ được lưu trong
 > `localStorage` của trình duyệt và gửi trực tiếp tới Google — không bao giờ
 > được lưu trên máy chủ.
@@ -21,7 +22,8 @@ rồi nghe và tải về dưới dạng file **WAV (24 kHz, 16-bit mono)**.
 ## ✨ Tính năng
 
 - **3 người nói** trong một đoạn hội thoại, mỗi người có giọng nói và phong
-  cách riêng
+  cách riêng (mỗi lần tạo dùng tối đa **2 người nói** — giới hạn của API
+  Gemini; các lượt liên tiếp của cùng một người nói được gộp tự động)
 - **30 giọng nói có sẵn của Gemini**, được nhóm thành **Nữ (14)** và
   **Nam (16)**
 - **Vocal tags** — chèn `<chuckle>`, `<sigh>`, `<laugh>`, khoảng dừng, v.v.
@@ -35,7 +37,7 @@ rồi nghe và tải về dưới dạng file **WAV (24 kHz, 16-bit mono)**.
   **120 giây** và có thể hủy bằng nút **Cancel** ("Batal" trong giao diện)
 - **Giới hạn kịch bản 5.000 ký tự** — tạo âm thanh vượt giới hạn sẽ bị từ
   chối kèm thông báo rõ ràng (văn bản không bao giờ bị cắt lặng lẽ)
-- **32 unit test** — parser, API key, workspace, WAV, generate và server
+- **50 unit test** — parser, API key, workspace, WAV, generate và server
 
 ## 🚀 Cách dùng
 
@@ -80,7 +82,7 @@ nên tạo âm thanh hoạt động ngay mà không cần deploy.
 
 ```bash
 bun run build   # build production vào dist/
-bun test        # 32 unit test (parser, API key, workspace, WAV, generate, server)
+bun test        # 50 unit test (parser, API key, workspace, WAV, generate, server)
 bun run lint    # tsc --noEmit
 ```
 
@@ -105,10 +107,13 @@ bun run lint    # tsc --noEmit
 - `src/utils/generateAudio.ts` — yêu cầu tạo âm thanh với giới hạn 120 giây
   và hỗ trợ hủy (AbortController).
 
-## ⚠️ Giới hạn (Beta v0.1)
+## ⚠️ Giới hạn (Beta v0.1.1)
 
 - Một file âm thanh duy nhất cho toàn bộ đoạn hội thoại — chưa có xuất từng
   lượt.
+- Mỗi lần tạo hỗ trợ tối đa **2 người nói** (giới hạn của API Gemini).
+  Kịch bản chỉ có một người nói được tạo tự động ở chế độ single-voice;
+  kịch bản có 3 người nói phải chia thành hai lần tạo.
 - Kịch bản giới hạn **5.000 ký tự**; yêu cầu tạo âm thanh giới hạn
   **120 giây**.
 - Model được cố định là `gemini-3.8-flash-tts`; chưa thể chọn model khác.

@@ -4,16 +4,17 @@
 
 [![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
-[![Version](https://img.shields.io/badge/version-0.1.0%20Beta-blue)](https://dialoq-studio.pages.dev)
+[![Version](https://img.shields.io/badge/version-0.1.1%20Beta-blue)](https://dialoq-studio.pages.dev)
 
 **[今すぐ試す → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
 Dialoq Studio は、**Gemini 3.8 Flash TTS** を搭載したブラウザ上の
 マルチスピーカー Text-to-Speech (TTS) スタジオです。最大 **3 人のスピーカー**
-による会話を書き、各スピーカーの声と話し方を設定し、生成して、結果を
+のスロットで会話を書き（1 回の生成では最大 **2 人のスピーカー**まで —
+Gemini API の制限）、各スピーカーの声と話し方を設定し、生成して、結果を
 **WAV ファイル（24 kHz、16-bit モノラル）**として聴いてダウンロードできます。
 
-> **Beta v0.1** — シングルページ、アカウント不要、データを保存する独自
+> **Beta v0.1.1** — シングルページ、アカウント不要、データを保存する独自
 > サーバーはありません。あなたの API キー（Bring Your Own Key）はブラウザの
 > `localStorage` にのみ保存され、Google に直接送信されます。サーバーに
 > 保存されることは決してありません。
@@ -21,6 +22,8 @@ Dialoq Studio は、**Gemini 3.8 Flash TTS** を搭載したブラウザ上の
 ## ✨ 機能
 
 - **3 人のスピーカー**による会話、それぞれに独自の声とスタイル
+  （1 回の生成では最大 **2 人のスピーカー**まで — Gemini API の制限。
+  同じスピーカーの連続ターンは自動的に結合されます）
 - **30 種類の Gemini プリビルトボイス**、**女性（14）**と**男性（16）**に分類
 - **ボーカルタグ** — `<chuckle>`、`<sigh>`、`<laugh>`、ポーズなどを
   スクリプトに直接挿入
@@ -33,7 +36,7 @@ Dialoq Studio は、**Gemini 3.8 Flash TTS** を搭載したブラウザ上の
   **Cancel** ボタン（UI では "Batal"）でキャンセル可能
 - **スクリプト 5,000 文字制限** — 制限を超える生成は明確なメッセージと
   ともに拒否されます（テキストが黙って切り捨てられることはありません）
-- **32 個のユニットテスト** — パーサー、API キー、ワークスペース、WAV、
+- **50 個のユニットテスト** — パーサー、API キー、ワークスペース、WAV、
   生成、サーバー
 
 ## 🚀 使い方
@@ -80,7 +83,7 @@ bun run dev     # http://localhost:3000 を開く
 
 ```bash
 bun run build   # dist/ にプロダクションビルド
-bun test        # 32 個のユニットテスト（パーサー、API キー、ワークスペース、WAV、生成、サーバー）
+bun test        # 50 個のユニットテスト（パーサー、API キー、ワークスペース、WAV、生成、サーバー）
 bun run lint    # tsc --noEmit
 ```
 
@@ -109,10 +112,13 @@ bun run lint    # tsc --noEmit
 - `src/utils/generateAudio.ts` — 120 秒のタイムアウトとキャンセル対応
   （AbortController）付きの生成リクエスト。
 
-## ⚠️ 制限事項（Beta v0.1）
+## ⚠️ 制限事項（Beta v0.1.1）
 
 - 会話全体で 1 つの結合音声ファイル — ターンごとのエクスポートはまだ
   ありません。
+- 1 回の生成では最大 **2 人のスピーカー**まで（Gemini API の制限）。
+  1 人だけのスクリプトはシングルボイスモードで自動的に生成され、
+  3 人のスクリプトは 2 回の生成に分ける必要があります。
 - スクリプトは **5,000 文字**まで、生成リクエストは **120 秒**まで。
 - モデルは `gemini-3.8-flash-tts` にハードコードされており、他のモデルは
   まだ選択できません。

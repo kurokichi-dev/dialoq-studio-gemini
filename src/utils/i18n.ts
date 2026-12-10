@@ -90,7 +90,7 @@ const idMessages = {
   heroTitle: 'Multi-Speaker Text-to-Speech Generator',
   heroSubtitle:
     'Paste naskah dialog Speaker 1, Speaker 2, dan Speaker 3 beserta vocal tags, atur karakter suara, lalu hasilkan audio WAV siap putar.',
-  footerVersion: 'Dialoq Studio v0.1.0 Beta — Multi-Speaker TTS · Gemini 3.8 Flash',
+  footerVersion: 'Dialoq Studio v0.1.1 Beta — Multi-Speaker TTS · Gemini 3.8 Flash',
   footerPrivacy:
     'API key milikmu tersimpan lokal di browser, tidak pernah dikirim ke server kami.',
   logoAlt: 'Logo Dialoq Studio',
@@ -206,7 +206,7 @@ const enMessages: Messages = {
   heroTitle: 'Multi-Speaker Text-to-Speech Generator',
   heroSubtitle:
     'Paste a dialogue script for Speaker 1, Speaker 2, and Speaker 3 with vocal tags, pick each voice, then generate ready-to-play WAV audio.',
-  footerVersion: 'Dialoq Studio v0.1.0 Beta — Multi-Speaker TTS · Gemini 3.8 Flash',
+  footerVersion: 'Dialoq Studio v0.1.1 Beta — Multi-Speaker TTS · Gemini 3.8 Flash',
   footerPrivacy:
     'Your API key stays stored locally in your browser — never sent to our server.',
   logoAlt: 'Dialoq Studio logo',
