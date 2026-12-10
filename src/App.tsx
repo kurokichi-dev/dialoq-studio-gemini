@@ -403,6 +403,7 @@ function AppShell() {
         <div className="flex flex-col lg:flex-row items-start gap-6">
           <SpeakerSettingsPanel
             speakers={speakers}
+            apiKey={apiKey}
             onSpeakerVoiceChange={handleSpeakerVoiceChange}
             onSpeakerStyleChange={handleSpeakerStyleChange}
             onInsertSpeakerLabel={handleInsertSpeakerLabel}

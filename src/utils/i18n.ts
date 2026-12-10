@@ -140,6 +140,9 @@ Mendukung baris baru maupun inline dalam satu paragraf, serta vocal tags seperti
   insertLabel: '+ Sisipkan Label',
   prebuiltVoice: 'Prebuilt Voice',
   defaultStyle: 'Style Default',
+  voicePreviewPlayAria: 'Putar contoh suara {speaker}',
+  voicePreviewStopAria: 'Hentikan contoh suara {speaker}',
+  voicePreviewLoadingAria: 'Membuat contoh suara {speaker}…',
 
   // ParsedTurnsPanel
   noTurnsTitle: 'Belum ada turn dialog yang terdeteksi',
@@ -256,6 +259,9 @@ Supports new lines or inline text in one paragraph, plus vocal tags like <short 
   insertLabel: '+ Insert Label',
   prebuiltVoice: 'Prebuilt Voice',
   defaultStyle: 'Default Style',
+  voicePreviewPlayAria: 'Play a voice sample for {speaker}',
+  voicePreviewStopAria: 'Stop the voice sample for {speaker}',
+  voicePreviewLoadingAria: 'Generating a voice sample for {speaker}…',
 
   // ParsedTurnsPanel
   noTurnsTitle: 'No dialogue turns detected yet',
@@ -311,6 +317,17 @@ Supports new lines or inline text in one paragraph, plus vocal tags like <short 
 export const STRINGS: Record<Locale, Messages> = {
   id: idMessages,
   en: enMessages,
+};
+
+/**
+ * Kalimat contoh pendek untuk preview suara per speaker — satu kalimat
+ * per bahasa, dikirim sebagai satu turn single-speaker ke /api/generate.
+ * Teks ini adalah konten yang dikirim ke API (bukan label UI), jadi
+ * tinggal di sini berdampingan dengan SAMPLE_TRANSCRIPTS.
+ */
+export const VOICE_PREVIEW_SAMPLE_TEXT: Record<Locale, string> = {
+  id: 'Halo, ini contoh suara saya.',
+  en: 'Hello, this is a sample of my voice.',
 };
 
 /**
