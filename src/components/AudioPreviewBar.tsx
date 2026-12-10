@@ -1,7 +1,20 @@
-import { Download, Loader2, Pause, Play, Volume2, AlertCircle, X, AudioLines } from 'lucide-react';
+import { Download, FileArchive, Loader2, Pause, Play, Volume2, AlertCircle, X, AudioLines } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { formatTime } from '../utils/audioUtils';
+import {
+  GENERATE_TIMEOUT_MS,
+  requestGenerateAudio,
+} from '../utils/generateAudio';
 import { useI18n } from '../utils/i18nContext';
+import {
+  buildPerTurnZip,
+  buildSingleTurnPayload,
+  extensionFromMimeType,
+  getPerTurnFileName,
+  PER_TURN_ZIP_FILENAME,
+  type PerTurnZipFile,
+} from '../utils/perTurnExport';
+import type { ParsedTurn, SpeakerConfig } from '../utils/transcriptParser';
 
 interface AudioPreviewBarProps {
   isGenerating: boolean;
@@ -12,9 +25,16 @@ interface AudioPreviewBarProps {
   lastTurnCount: number | null;
   /** Jumlah speaker berbeda di naskah — 1 berarti hasil single-speaker. */
   speakerCount: number;
+  /** Turn hasil merge — dipakai export per turn (sama seperti generate). */
+  turns: ParsedTurn[];
+  speakers: SpeakerConfig[];
+  /** API key Gemini user — dipakai export per turn, sama seperti generate. */
+  apiKey: string;
   onGenerate: () => void;
   onCancel: () => void;
 }
+
+type ExportNoticeKind = 'success' | 'partial' | 'error' | 'cancelled';
 
 export function AudioPreviewBar({
   isGenerating,
@@ -24,20 +44,176 @@ export function AudioPreviewBar({
   errorMessage,
   lastTurnCount,
   speakerCount,
+  turns,
+  speakers,
+  apiKey,
   onGenerate,
   onCancel,
 }: AudioPreviewBarProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+
+  // State export per turn — generate tiap turn satu per satu, lalu ZIP.
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState<{
+    current: number;
+    total: number;
+  } | null>(null);
+  const [exportNotice, setExportNotice] = useState<{
+    kind: ExportNoticeKind;
+    text: string;
+  } | null>(null);
+  const exportAbortRef = useRef<AbortController | null>(null);
+  const exportTimeoutRef = useRef<number | null>(null);
+  const exportCancelledRef = useRef(false);
 
   useEffect(() => {
     setIsPlaying(false);
     setCurrentTime(0);
     setDuration(0);
   }, [audioUrl]);
+
+  // Bersihkan request export yang tertinggal bila komponen dilepas
+  // di tengah export — jangan biarkan abort jalan liar.
+  useEffect(() => {
+    return () => {
+      if (exportTimeoutRef.current !== null) {
+        window.clearTimeout(exportTimeoutRef.current);
+      }
+      exportAbortRef.current?.abort();
+    };
+  }, []);
+
+  const triggerDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  /**
+   * Export per turn: generate tiap turn hasil merge satu per satu lewat
+   * endpoint yang sudah ada (satu turn = satu speaker → mode single-voice
+   * fallback), lalu bungkus file bernomor urut jadi satu ZIP.
+   *
+   * Satu turn gagal tidak menghentikan turn lain: turn yang gagal dicatat
+   * nomornya, sisanya tetap di-ZIP dan dilaporkan. Batal menghentikan
+   * loop tanpa mengunduh apa pun.
+   */
+  const handleExportPerTurn = async () => {
+    if (isExporting) return;
+    const trimmedKey = apiKey.trim();
+    if (!trimmedKey) {
+      setExportNotice({ kind: 'error', text: t('errorNoApiKey') });
+      return;
+    }
+    if (turns.length === 0) return;
+
+    setExportNotice(null);
+    setIsExporting(true);
+    exportCancelledRef.current = false;
+    const total = turns.length;
+    const successes: PerTurnZipFile[] = [];
+    const failures: number[] = [];
+
+    for (let i = 0; i < total; i++) {
+      if (exportCancelledRef.current) break;
+      setExportProgress({ current: i + 1, total });
+
+      const turn = turns[i];
+      const { payload, error } = buildSingleTurnPayload({
+        turn,
+        speakers,
+        locale,
+      });
+      if (!payload || error) {
+        failures.push(i + 1);
+        continue;
+      }
+
+      const controller = new AbortController();
+      exportAbortRef.current = controller;
+      exportTimeoutRef.current = window.setTimeout(() => {
+        controller.abort();
+      }, GENERATE_TIMEOUT_MS);
+
+      try {
+        const result = await requestGenerateAudio(
+          payload,
+          trimmedKey,
+          controller.signal,
+          locale
+        );
+        successes.push({
+          fileName: getPerTurnFileName(
+            i,
+            total,
+            extensionFromMimeType(result.mimeType)
+          ),
+          audioBase64: result.audioBase64,
+        });
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          // Batal oleh user: berhenti tanpa mencatat kegagalan turn ini.
+          if (exportCancelledRef.current) break;
+        }
+        // Timeout maupun error lain: turn ini gagal, lanjut ke turn berikut.
+        failures.push(i + 1);
+      } finally {
+        if (exportTimeoutRef.current !== null) {
+          window.clearTimeout(exportTimeoutRef.current);
+          exportTimeoutRef.current = null;
+        }
+        if (exportAbortRef.current === controller) {
+          exportAbortRef.current = null;
+        }
+      }
+    }
+
+    setIsExporting(false);
+    setExportProgress(null);
+
+    if (exportCancelledRef.current) {
+      setExportNotice({ kind: 'cancelled', text: t('perTurnExportCancelled') });
+      return;
+    }
+    if (successes.length === 0) {
+      setExportNotice({
+        kind: 'error',
+        text: t('perTurnExportAllFailed', { failed: failures.join(', ') }),
+      });
+      return;
+    }
+
+    triggerDownload(buildPerTurnZip(successes), PER_TURN_ZIP_FILENAME);
+    if (failures.length > 0) {
+      setExportNotice({
+        kind: 'partial',
+        text: t('perTurnExportPartial', {
+          success: successes.length,
+          total,
+          failed: failures.join(', '),
+        }),
+      });
+    } else {
+      setExportNotice({
+        kind: 'success',
+        text: t('perTurnExportSuccess', { count: successes.length }),
+      });
+    }
+  };
+
+  const handleCancelExport = () => {
+    exportCancelledRef.current = true;
+    exportAbortRef.current?.abort();
+  };
 
   const handleTogglePlay = async () => {
     const audio = audioRef.current;
@@ -217,6 +393,81 @@ export function AudioPreviewBar({
           </a>
         </div>
       )}
+
+      {/* Export Per Turn — pilihan kedua selain download satu file di atas:
+          tiap turn jadi file bernomor urut dalam satu ZIP. Tidak bergantung
+          pada audio hasil generate utuh; generate per turn jalan sendiri. */}
+      <div className="pt-4 border-t border-slate-800/80 space-y-3">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-100">
+            {t('perTurnExportTitle')}
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-400 leading-relaxed">
+            {t('perTurnExportDesc')}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleExportPerTurn()}
+            disabled={isExporting || !hasApiKey || turns.length === 0}
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+          >
+            {isExporting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                {exportProgress
+                  ? t('perTurnExportProgress', {
+                      current: exportProgress.current,
+                      total: exportProgress.total,
+                    })
+                  : t('perTurnExportButton')}
+              </>
+            ) : (
+              <>
+                <FileArchive className="w-4 h-4 text-sky-400" aria-hidden="true" />
+                {t('perTurnExportButton')}
+              </>
+            )}
+          </button>
+
+          {isExporting && (
+            <button
+              type="button"
+              onClick={handleCancelExport}
+              aria-label={t('perTurnExportCancelAria')}
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+              {t('cancel')}
+            </button>
+          )}
+        </div>
+
+        {exportNotice && (
+          <div
+            role={exportNotice.kind === 'error' ? 'alert' : 'status'}
+            className={`flex items-start gap-2.5 p-3.5 text-xs leading-relaxed rounded-lg border ${
+              exportNotice.kind === 'error'
+                ? 'text-rose-200 bg-rose-950/40 border-rose-800/70'
+                : exportNotice.kind === 'partial'
+                  ? 'text-amber-200 bg-amber-950/30 border-amber-800/50'
+                  : exportNotice.kind === 'success'
+                    ? 'text-emerald-200 bg-emerald-950/40 border-emerald-800/70'
+                    : 'text-slate-300 bg-slate-800/60 border-slate-700'
+            }`}
+          >
+            {exportNotice.kind === 'error' && (
+              <AlertCircle
+                className="w-4 h-4 text-rose-400 shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+            )}
+            <span>{exportNotice.text}</span>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
