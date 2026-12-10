@@ -144,6 +144,30 @@ Mendukung baris baru maupun inline dalam satu paragraf, serta vocal tags seperti
   voicePreviewStopAria: 'Hentikan contoh suara {speaker}',
   voicePreviewLoadingAria: 'Membuat contoh suara {speaker}…',
 
+  // DialogTemplatePicker
+  templateSectionTitle: 'Template Dialog',
+  templateSectionDesc:
+    'Mulai dari template siap pakai, atau simpan dialogmu sendiri sebagai template.',
+  templateSelectLabel: 'Pilih template',
+  templateSelectPlaceholder: '— Pilih template —',
+  templateBuiltInGroup: 'Template Bawaan',
+  templateCustomGroup: 'Template Saya',
+  templateApply: 'Pakai Template',
+  templateSave: 'Simpan sebagai Template',
+  templateSaveNamePlaceholder: 'Nama template...',
+  templateDelete: 'Hapus Template',
+  templateNameIntro: 'Perkenalan',
+  templateNameDebate: 'Perdebatan',
+  templateNameNarration: 'Narasi',
+  templateNameFarewell: 'Perpisahan',
+  templateSaved: 'Template "{name}" tersimpan.',
+  templateDeleted: 'Template "{name}" dihapus.',
+  templateNameRequired: 'Beri nama template dulu.',
+  templateTranscriptRequired: 'Tidak ada dialog untuk disimpan.',
+  templateLimitReached:
+    'Template simpanan sudah mencapai batas ({max}). Hapus salah satu dulu.',
+  templateApplied: 'Template "{name}" dipakai.',
+
   // ParsedTurnsPanel
   noTurnsTitle: 'Belum ada turn dialog yang terdeteksi',
   noTurnsDesc:
@@ -177,6 +201,19 @@ Mendukung baris baru maupun inline dalam satu paragraf, serta vocal tags seperti
   pauseAudio: 'Pause audio',
   downloadWav: 'Download .WAV',
   previewSectionAria: 'Preview dan Export Audio',
+
+  // Export per turn
+  perTurnExportTitle: 'Export Per Turn',
+  perTurnExportDesc:
+    'Generate tiap turn secara terpisah, lalu unduh semuanya dalam satu file ZIP bernomor urut.',
+  perTurnExportButton: 'Export Per Turn (ZIP)',
+  perTurnExportProgress: 'Turn {current} dari {total}...',
+  perTurnExportSuccess: 'ZIP berisi {count} file audio berhasil diunduh.',
+  perTurnExportPartial:
+    '{success} dari {total} turn berhasil diunduh. Turn gagal: {failed}.',
+  perTurnExportAllFailed: 'Semua turn gagal dibuat. Turn gagal: {failed}.',
+  perTurnExportCancelled: 'Export per turn dibatalkan.',
+  perTurnExportCancelAria: 'Batalkan export per turn',
 
   // Error / status (App + utils)
   errorNoApiKey: 'Masukkan Gemini API key Anda di bilah atas terlebih dahulu.',
@@ -263,6 +300,30 @@ Supports new lines or inline text in one paragraph, plus vocal tags like <short 
   voicePreviewStopAria: 'Stop the voice sample for {speaker}',
   voicePreviewLoadingAria: 'Generating a voice sample for {speaker}…',
 
+  // DialogTemplatePicker
+  templateSectionTitle: 'Dialogue Templates',
+  templateSectionDesc:
+    'Start from a ready-made template, or save your own dialogue as a template.',
+  templateSelectLabel: 'Choose a template',
+  templateSelectPlaceholder: '— Choose a template —',
+  templateBuiltInGroup: 'Built-in Templates',
+  templateCustomGroup: 'My Templates',
+  templateApply: 'Use Template',
+  templateSave: 'Save as Template',
+  templateSaveNamePlaceholder: 'Template name...',
+  templateDelete: 'Delete Template',
+  templateNameIntro: 'Introduction',
+  templateNameDebate: 'Debate',
+  templateNameNarration: 'Narration',
+  templateNameFarewell: 'Farewell',
+  templateSaved: 'Template "{name}" saved.',
+  templateDeleted: 'Template "{name}" deleted.',
+  templateNameRequired: 'Give the template a name first.',
+  templateTranscriptRequired: 'There is no dialogue to save.',
+  templateLimitReached:
+    'Saved templates reached the limit ({max}). Delete one first.',
+  templateApplied: 'Template "{name}" applied.',
+
   // ParsedTurnsPanel
   noTurnsTitle: 'No dialogue turns detected yet',
   noTurnsDesc:
@@ -296,6 +357,19 @@ Supports new lines or inline text in one paragraph, plus vocal tags like <short 
   pauseAudio: 'Pause audio',
   downloadWav: 'Download .WAV',
   previewSectionAria: 'Audio Preview & Export',
+
+  // Export per turn
+  perTurnExportTitle: 'Export Per Turn',
+  perTurnExportDesc:
+    'Generate each turn separately, then download them all in one numbered ZIP file.',
+  perTurnExportButton: 'Export Per Turn (ZIP)',
+  perTurnExportProgress: 'Turn {current} of {total}...',
+  perTurnExportSuccess: 'ZIP with {count} audio files downloaded.',
+  perTurnExportPartial:
+    '{success} of {total} turns downloaded. Failed turns: {failed}.',
+  perTurnExportAllFailed: 'All turns failed to generate. Failed turns: {failed}.',
+  perTurnExportCancelled: 'Per-turn export cancelled.',
+  perTurnExportCancelAria: 'Cancel per-turn export',
 
   // Error / status (App + utils)
   errorNoApiKey: 'Enter your Gemini API key in the top bar first.',

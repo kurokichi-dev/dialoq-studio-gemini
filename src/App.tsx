@@ -2,6 +2,7 @@ import { ExternalLink } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiKeyBar } from './components/ApiKeyBar';
 import { AudioPreviewBar } from './components/AudioPreviewBar';
+import { DialogTemplatePicker } from './components/DialogTemplatePicker';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { ParsedTurnsPanel } from './components/ParsedTurnsPanel';
 import { SpeakerSettingsPanel } from './components/SpeakerSettingsPanel';
@@ -20,6 +21,10 @@ import {
   GENERATE_TIMEOUT_MS,
   requestGenerateAudio,
 } from './utils/generateAudio';
+import {
+  applyTemplate,
+  type ResolvedTemplate,
+} from './utils/dialogTemplates';
 import {
   buildTtsRequestPayload,
   DEFAULT_SPEAKER_1_STYLE,
@@ -209,6 +214,18 @@ function AppShell() {
     setTranscript(SAMPLE_TRANSCRIPTS[locale]);
     setCustomStyles({});
     setErrorMessage(null);
+  };
+
+  // Memakai template: isi transkrip + pengaturan speaker dari template,
+  // buang style per baris lama (ID turn berubah mengikuti isi baru),
+  // lalu kembali ke tab editor supaya hasilnya langsung terlihat.
+  const handleApplyTemplate = (template: ResolvedTemplate) => {
+    const applied = applyTemplate(template);
+    setTranscript(applied.transcript);
+    setSpeakers(applied.speakers);
+    setCustomStyles({});
+    setErrorMessage(null);
+    setActiveTab('editor');
   };
 
   const handleClear = () => {
@@ -410,6 +427,12 @@ function AppShell() {
           />
 
           <div className="flex-1 w-full min-w-0 flex flex-col gap-6 order-first lg:order-none">
+            <DialogTemplatePicker
+              transcript={transcript}
+              speakers={speakers}
+              onApplyTemplate={handleApplyTemplate}
+            />
+
             {/* Workspace Tabs & Content Container */}
             <section
               aria-label={t('workspaceAria')}
@@ -478,6 +501,9 @@ function AppShell() {
                 errorMessage={errorMessage}
                 lastTurnCount={lastTurnCount}
                 speakerCount={usedSpeakerCount}
+                turns={parsedTurns}
+                speakers={speakers}
+                apiKey={apiKey}
                 onGenerate={handleGenerateAudio}
                 onCancel={handleCancelGenerate}
               />
