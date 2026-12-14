@@ -1,4 +1,4 @@
-import { ExternalLink } from 'lucide-react';
+import { AudioLines, FileText, Github, Mic, Users, Volume2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiKeyBar } from './components/ApiKeyBar';
 import { AudioPreviewBar } from './components/AudioPreviewBar';
@@ -48,6 +48,7 @@ import {
 } from './utils/workspaceStorage';
 
 type WorkspaceTab = 'editor' | 'turns';
+type MobileView = 'script' | 'voices' | 'audio';
 
 interface GenerateResumeState {
   fingerprint: string;
@@ -59,6 +60,7 @@ interface GenerateResumeState {
 function AppShell() {
   const { t, locale } = useI18n();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('editor');
+  const [mobileView, setMobileView] = useState<MobileView>('script');
   // Pulihkan workspace terakhir dari localStorage (naskah + pengaturan
   // speaker). Kalau belum pernah tersimpan, mulai dari sampel bawaan
   // sesuai bahasa aktif.
@@ -113,6 +115,7 @@ function AppShell() {
   const [isProcessingSpeed, setIsProcessingSpeed] = useState(false);
   const [generateProgress, setGenerateProgress] = useState<{ current: number; total: number } | null>(null);
   const [resumeState, setResumeState] = useState<GenerateResumeState | null>(null);
+  const [completedFingerprint, setCompletedFingerprint] = useState<string | null>(null);
   const [lastTurnCount, setLastTurnCount] = useState<number | null>(null);
   const audioUrlRef = useRef<string | null>(null);
   const cancelRequestedRef = useRef(false);
@@ -247,6 +250,7 @@ function AppShell() {
   const handleInsertSpeakerLabel = (speaker: SpeakerId) => {
     const prefix = transcript.trim().length === 0 ? `${speaker}: ` : `\n${speaker}: `;
     setActiveTab('editor');
+    setMobileView('script');
     const textarea = textareaRef.current;
     if (!textarea) {
       setTranscript((prev) => `${prev}${prefix}`);
@@ -280,6 +284,7 @@ function AppShell() {
     setCustomStyles({});
     setErrorMessage(null);
     setActiveTab('editor');
+    setMobileView('script');
   };
 
   const handleClear = () => {
@@ -318,6 +323,7 @@ function AppShell() {
   };
 
   const runGenerateAudio = async (resume: boolean) => {
+    if (window.innerWidth < 1024) setMobileView('audio');
     setErrorMessage(null);
     const trimmedKey = apiKey.trim();
     if (!trimmedKey) {
@@ -380,13 +386,10 @@ function AppShell() {
         return;
       }
       setRawAudio(joined);
+      setCompletedFingerprint(fingerprint);
       setLastTurnCount(parsedTurns.length);
       setResumeState(null);
-      if (window.innerWidth < 1024) {
-        requestAnimationFrame(() => {
-          previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        });
-      }
+      if (window.innerWidth < 1024) setMobileView('audio');
     } catch (err: unknown) {
       if (err instanceof ChunkedGenerationError) {
         setResumeState({
@@ -423,109 +426,125 @@ function AppShell() {
     generateAbortRef.current?.abort();
   };
 
+  const canGenerate =
+    parsedTurns.length > 0 && !getTranscriptLimitError(transcript, locale);
+
+  // Status tiap bagian auto-chunking untuk track di deck — status nyata
+  // dari progres/resume, bukan waveform karangan.
+  const chunkSegments = useMemo<Array<'done' | 'active' | 'failed' | 'pending'>>(() => {
+    if (resumeState && !isGenerating) {
+      return Array.from({ length: resumeState.total }, (_, i) =>
+        resumeState.completed[i] ? 'done' : i === resumeState.failedIndex ? 'failed' : 'pending'
+      );
+    }
+    const total = generateProgress?.total ?? generationPlan?.payloads.length ?? 0;
+    if (isGenerating && generateProgress) {
+      return Array.from({ length: total }, (_, i) =>
+        i < generateProgress.current - 1 ? 'done' : i === generateProgress.current - 1 ? 'active' : 'pending'
+      );
+    }
+    const finished = completedFingerprint !== null && completedFingerprint === generationPlan?.fingerprint;
+    return Array.from({ length: total }, () => (finished ? 'done' as const : 'pending' as const));
+  }, [resumeState, isGenerating, generateProgress, generationPlan, completedFingerprint]);
+
+  const mobileNav: Array<{ view: MobileView; label: string; Icon: typeof FileText }> = [
+    { view: 'script', label: t('scriptTab'), Icon: FileText },
+    { view: 'voices', label: t('voicesTab'), Icon: Users },
+    { view: 'audio', label: t('audioTab'), Icon: AudioLines },
+  ];
+
   return (
-    <div className="min-h-screen bg-[#0B0F17] text-slate-100 flex flex-col">
-      {/* Responsive Top Header Bar with Gemini API Key Settings */}
-      <header className="sticky top-0 z-40 border-b border-slate-800/90 bg-[#0B0F17]/95 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-6">
-          <div className="flex items-center justify-between gap-4 shrink-0">
-            <a
-              href="/"
-              className="flex items-center gap-2.5 shrink-0 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-            >
-              <img
-                src="/logo.webp"
-                alt={t('logoAlt')}
-                width={36}
-                height={36}
-                className="w-9 h-9 rounded-lg ring-1 ring-white/10 shrink-0"
-              />
-              <span className="text-lg font-display font-bold tracking-tight text-slate-100 whitespace-nowrap">
+    <div className="room-shell h-dvh text-room-100 flex flex-col overflow-hidden">
+      <h1 className="sr-only">{t('heroTitle')}</h1>
+
+      {/* Bilah atas ruang rekaman — identitas, status key, bahasa. */}
+      <header className="relative z-40 h-16 shrink-0 border-b border-room-800 bg-room-950/95">
+        <div className="h-full px-3 sm:px-5 flex items-center gap-2.5 sm:gap-4">
+          <a
+            href="/"
+            className="flex items-center gap-2.5 shrink-0 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+          >
+            <img
+              src="/logo.webp"
+              alt={t('logoAlt')}
+              width={40}
+              height={40}
+              className="w-10 h-10 rounded-xl ring-1 ring-violet-300/30 shrink-0"
+            />
+            <span className="hidden min-[420px]:flex flex-col leading-none">
+              <span className="text-[17px] font-display font-bold tracking-tight text-room-50 whitespace-nowrap">
                 Dialoq Studio
               </span>
-              <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-amber-300 bg-amber-400/10 border border-amber-400/30 rounded">
-                BETA
+              <span className="mt-1 text-[11px] font-medium text-amber-300 whitespace-nowrap">
+                {t('roomLabel')}
               </span>
-            </a>
+            </span>
+          </a>
+          <span className="hidden lg:inline-flex items-center gap-1.5 text-[11px] font-mono text-room-400">
+            v0.1.3
+            <span className="px-1.5 py-0.5 text-[10px] font-sans font-bold tracking-wide text-room-950 bg-amber-300 rounded">
+              BETA
+            </span>
+          </span>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <LanguageSwitcher className="md:hidden" />
-              <button
-                type="button"
-                onClick={handleLoadSample}
-                aria-label={t('loadSample')}
-                className="md:hidden min-h-[44px] px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-              >
-                {t('loadSampleShort')}
-              </button>
-            </div>
-          </div>
+          <div className="flex-1" />
 
           <ApiKeyBar
             apiKey={apiKey}
             onApiKeyChange={handleApiKeyChange}
             onClearApiKey={handleClearApiKey}
           />
-
-          <div className="hidden md:flex items-center gap-2 shrink-0">
-            <LanguageSwitcher />
-            <button
-              type="button"
-              onClick={handleLoadSample}
-              className="min-h-[38px] px-4 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-            >
-              {t('loadSample')}
-            </button>
-          </div>
+          <LanguageSwitcher />
+          <a
+            href="https://github.com/kurokichi-dev/dialoq-studio-gemini"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub"
+            title={t('footerVersion')}
+            className="hidden lg:inline-flex items-center justify-center w-10 h-10 text-room-300 hover:text-amber-200 border border-room-800 hover:border-room-600 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+          >
+            <Github className="w-4.5 h-4.5" aria-hidden="true" />
+          </a>
         </div>
       </header>
 
-      {/* Main Responsive Workspace */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
-        <div className="mb-6 flex flex-col gap-1.5">
-          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-slate-100 text-balance">
-            {t('heroTitle')}
-          </h1>
-          <p className="text-sm text-slate-400 max-w-3xl leading-relaxed">
-            {t('heroSubtitle')}
-          </p>
-        </div>
-
-        <div className="flex flex-col lg:flex-row items-start gap-6">
-          <SpeakerSettingsPanel
-            speakers={speakers}
-            apiKey={apiKey}
-            onSpeakerVoiceChange={handleSpeakerVoiceChange}
-            onSpeakerStyleChange={handleSpeakerStyleChange}
-            onInsertSpeakerLabel={handleInsertSpeakerLabel}
-          />
-
-          <div className="flex-1 w-full min-w-0 flex flex-col gap-6 order-first lg:order-none">
-            <DialogTemplatePicker
-              transcript={transcript}
+      <main className="flex-1 min-h-0 flex flex-col">
+        <div
+          className={`${mobileView === 'audio' ? 'hidden' : 'flex'} lg:flex flex-1 min-h-0`}
+        >
+          {/* Rail pemeran */}
+          <div
+            className={`${mobileView === 'voices' ? 'flex' : 'hidden'} lg:flex w-full lg:w-[312px] xl:w-[336px] shrink-0 min-h-0 lg:border-r border-room-800 bg-rail`}
+          >
+            <SpeakerSettingsPanel
               speakers={speakers}
-              onApplyTemplate={handleApplyTemplate}
+              apiKey={apiKey}
+              onSpeakerVoiceChange={handleSpeakerVoiceChange}
+              onSpeakerStyleChange={handleSpeakerStyleChange}
+              onInsertSpeakerLabel={handleInsertSpeakerLabel}
             />
+          </div>
 
-            {/* Workspace Tabs & Content Container */}
-            <section
-              aria-label={t('workspaceAria')}
-              className="bg-[#111827] border border-slate-800/90 rounded-xl p-5 space-y-5"
-            >
+          {/* Lembar naskah */}
+          <section
+            aria-label={t('workspaceAria')}
+            className={`${mobileView === 'script' ? 'flex' : 'hidden'} lg:flex flex-1 min-w-0 min-h-0 flex-col`}
+          >
+            <div className="min-h-14 shrink-0 px-3 sm:px-5 py-2 flex flex-wrap lg:flex-nowrap items-center gap-2 border-b border-room-800/80">
               <div
                 role="tablist"
                 aria-label={t('tablistAria')}
-                className="inline-flex items-center gap-1 p-1 bg-[#0B0F17] border border-slate-800 rounded-lg"
+                className="inline-flex items-center gap-1 p-1 bg-room-950 border border-room-800 rounded-lg shrink-0"
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeTab === 'editor'}
                   onClick={() => setActiveTab('editor')}
-                  className={`min-h-[36px] px-4 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[40px] px-3 sm:px-4 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                     activeTab === 'editor'
-                      ? 'bg-slate-800 text-slate-100'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-violet-400 text-white'
+                      : 'text-room-300 hover:text-room-50'
                   }`}
                 >
                   {t('tabEditor')}
@@ -535,82 +554,127 @@ function AppShell() {
                   role="tab"
                   aria-selected={activeTab === 'turns'}
                   onClick={() => setActiveTab('turns')}
-                  className={`min-h-[36px] px-4 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
+                  className={`min-h-[40px] px-3 sm:px-4 text-xs font-semibold rounded-md transition-colors whitespace-nowrap tabular-nums cursor-pointer ${
                     activeTab === 'turns'
-                      ? 'bg-slate-800 text-slate-100'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-violet-400 text-white'
+                      : 'text-room-300 hover:text-room-50'
                   }`}
                 >
                   {t('tabTurns', { count: parsedTurns.length })}
                 </button>
               </div>
 
-              {activeTab === 'editor' ? (
-                <TranscriptEditor
-                  transcript={transcript}
-                  onChange={setTranscript}
-                  onClear={handleClear}
-                  parsedCount={parsedTurns.length}
-                  textareaRef={textareaRef}
-                  onInsertVocalTag={handleInsertVocalTag}
-                />
-              ) : (
-                <ParsedTurnsPanel
-                  turns={parsedTurns}
-                  speakers={speakers}
-                  onUpdateTurnStyle={handleUpdateTurnStyle}
-                  onResetTurnStyle={handleResetTurnStyle}
-                  onSwitchToEditor={() => setActiveTab('editor')}
-                  onLoadSample={handleLoadSample}
-                />
-              )}
-            </section>
+              <div className="flex-1 hidden sm:block" />
 
-            <div ref={previewRef} className="scroll-mt-24">
-              <AudioPreviewBar
-                isGenerating={isGenerating}
-                canGenerate={parsedTurns.length > 0 && !getTranscriptLimitError(transcript, locale)}
-                hasApiKey={hasApiKey}
-                audioUrl={audioUrl}
-                errorMessage={errorMessage}
-                lastTurnCount={lastTurnCount}
-                speakerCount={usedSpeakerCount}
-                turns={parsedTurns}
+              <DialogTemplatePicker
+                transcript={transcript}
                 speakers={speakers}
-                apiKey={apiKey}
-                speed={speed}
-                onSpeedChange={(value) => setSpeed(normalizeSpeed(value))}
-                isProcessingSpeed={isProcessingSpeed}
-                generateProgress={generateProgress}
-                resumeInfo={resumeState ? { current: resumeState.failedIndex + 1, total: resumeState.total } : null}
-                onGenerate={handleGenerateAudio}
-                onResume={handleResumeGenerate}
-                onCancel={handleCancelGenerate}
+                onApplyTemplate={handleApplyTemplate}
               />
+              <button
+                type="button"
+                onClick={handleLoadSample}
+                aria-label={t('loadSample')}
+                title={t('loadSample')}
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] lg:min-h-[40px] px-3 text-xs font-medium text-room-200 hover:text-amber-200 border border-room-700 hover:border-room-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+              >
+                <Mic className="w-4 h-4" aria-hidden="true" />
+                <span className="hidden xl:inline">{t('loadSample')}</span>
+                <span className="hidden sm:inline xl:hidden">{t('loadSampleShort')}</span>
+              </button>
             </div>
-          </div>
+
+            <div className="flex-1 min-h-0 p-3 sm:p-5">
+              <div className="script-sheet h-full min-h-0 rounded-2xl border border-room-800 p-4 sm:p-5">
+                {activeTab === 'editor' ? (
+                  <TranscriptEditor
+                    transcript={transcript}
+                    onChange={setTranscript}
+                    onClear={handleClear}
+                    parsedCount={parsedTurns.length}
+                    textareaRef={textareaRef}
+                    onInsertVocalTag={handleInsertVocalTag}
+                  />
+                ) : (
+                  <ParsedTurnsPanel
+                    turns={parsedTurns}
+                    speakers={speakers}
+                    onUpdateTurnStyle={handleUpdateTurnStyle}
+                    onResetTurnStyle={handleResetTurnStyle}
+                    onSwitchToEditor={() => setActiveTab('editor')}
+                    onLoadSample={handleLoadSample}
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Generate tetap sejempol di mobile, tanpa pindah tab dulu. */}
+            <div className="lg:hidden shrink-0 px-3 pb-3">
+              <button
+                type="button"
+                onClick={isGenerating ? () => setMobileView('audio') : handleGenerateAudio}
+                disabled={!isGenerating && (!canGenerate || !hasApiKey)}
+                className="w-full inline-flex items-center justify-center gap-2 min-h-[52px] px-5 text-sm font-bold text-room-950 bg-amber-300 hover:bg-amber-200 disabled:bg-room-800 disabled:text-room-500 disabled:cursor-not-allowed rounded-xl transition-colors cursor-pointer"
+              >
+                <Volume2 className="w-5 h-5" aria-hidden="true" />
+                {isGenerating ? t('generating') : t('generateAudio')}
+              </button>
+            </div>
+          </section>
+        </div>
+
+        {/* Deck transport */}
+        <div
+          ref={previewRef}
+          className={`${mobileView === 'audio' ? 'flex-1 min-h-0' : 'hidden'} lg:block lg:flex-none lg:shrink-0`}
+        >
+          <AudioPreviewBar
+            isGenerating={isGenerating}
+            canGenerate={canGenerate}
+            hasApiKey={hasApiKey}
+            audioUrl={audioUrl}
+            errorMessage={errorMessage}
+            lastTurnCount={lastTurnCount}
+            speakerCount={usedSpeakerCount}
+            turns={parsedTurns}
+            speakers={speakers}
+            apiKey={apiKey}
+            speed={speed}
+            onSpeedChange={(value) => setSpeed(normalizeSpeed(value))}
+            isProcessingSpeed={isProcessingSpeed}
+            generateProgress={generateProgress}
+            resumeInfo={resumeState ? { current: resumeState.failedIndex + 1, total: resumeState.total } : null}
+            chunkSegments={chunkSegments}
+            onGenerate={handleGenerateAudio}
+            onResume={handleResumeGenerate}
+            onCancel={handleCancelGenerate}
+          />
         </div>
       </main>
 
-      <footer className="border-t border-slate-800/90 py-5">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-1.5 text-xs text-slate-500">
-          <span>
-            {t('footerVersion')}
-          </span>
-          <span className="flex items-center gap-3">
-            <span>{t('footerPrivacy')}</span>
-            <a
-              href="https://github.com/kurokichi-dev/dialoq-studio-gemini"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-slate-400 hover:text-slate-200 transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded"
-            >
-              GitHub
-              <ExternalLink className="w-3 h-3" aria-hidden="true" />
-            </a>
-          </span>
-        </div>
-      </footer>
+      {/* Navigasi bawah mobile — benar-benar mengganti area kerja. */}
+      <nav
+        aria-label={t('mobileNavAria')}
+        className="lg:hidden shrink-0 grid grid-cols-3 border-t border-room-800 bg-rail pb-[env(safe-area-inset-bottom)]"
+      >
+        {mobileNav.map(({ view, label, Icon }) => (
+          <button
+            key={view}
+            type="button"
+            aria-current={mobileView === view ? 'page' : undefined}
+            onClick={() => setMobileView(view)}
+            className={`relative min-h-[64px] flex flex-col items-center justify-center gap-1 text-xs font-semibold transition-colors cursor-pointer ${
+              mobileView === view ? 'text-amber-200' : 'text-room-400'
+            }`}
+          >
+            {mobileView === view && (
+              <span aria-hidden="true" className="absolute top-0 h-0.5 w-12 rounded-full bg-amber-300" />
+            )}
+            <Icon className="w-5 h-5" aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { Download, FileArchive, Loader2, Pause, Play, Volume2, AlertCircle, X, AudioLines } from 'lucide-react';
+import { Download, FileArchive, Loader2, Pause, Play, AlertCircle, X, AudioLines } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { base64ToUint8Array, formatTime } from '../utils/audioUtils';
 import { ChunkedGenerationError, generateChunksSequentially } from '../utils/chunkedGeneration';
@@ -37,6 +37,8 @@ interface AudioPreviewBarProps {
   isProcessingSpeed: boolean;
   generateProgress: { current: number; total: number } | null;
   resumeInfo: { current: number; total: number } | null;
+  /** Status abstrak tiap bagian chunk (bukan waveform) — urut sesuai rencana. */
+  chunkSegments: Array<'done' | 'active' | 'failed' | 'pending'>;
   onGenerate: () => void;
   onResume: () => void;
   onCancel: () => void;
@@ -60,6 +62,7 @@ export function AudioPreviewBar({
   isProcessingSpeed,
   generateProgress,
   resumeInfo,
+  chunkSegments,
   onGenerate,
   onResume,
   onCancel,
@@ -252,39 +255,63 @@ export function AudioPreviewBar({
     setCurrentTime(nextTime);
   };
 
+  // Segmen chunk adalah status abstrak tiap bagian — bukan waveform audio.
+  const chunkSegmentLabel = (
+    status: (typeof chunkSegments)[number],
+    current: number
+  ) =>
+    status === 'done'
+      ? t('chunkPartDone', { current })
+      : status === 'active'
+        ? t('chunkPartActive', { current })
+        : status === 'failed'
+          ? t('chunkPartFailed', { current })
+          : t('chunkPartPending', { current });
+
+  const chunkSegmentClass: Record<(typeof chunkSegments)[number], string> = {
+    done: 'bg-violet-300',
+    active: 'chunk-active bg-[#e8b84b]',
+    failed: 'bg-rose-400',
+    pending: 'bg-room-800',
+  };
+
   return (
     <section
       aria-label={t('previewSectionAria')}
-      className="bg-[#111827] border border-slate-800/90 rounded-xl p-5 space-y-4"
+      className="deck-face h-full overflow-y-auto border-t border-room-800/90 px-4 py-4 sm:px-5 lg:h-auto lg:overflow-visible lg:py-3"
     >
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="text-sm font-semibold text-slate-100">
-            {t('generatePreviewTitle')}
-          </h2>
-          <p className="text-xs text-slate-400">
-            {t('modelLine')}
-          </p>
-        </div>
+      <div className="grid gap-5 lg:grid-cols-[200px_minmax(0,1fr)_280px] lg:gap-0 xl:grid-cols-[224px_minmax(0,1fr)_304px]">
+        {/* Kiri: transport — tombol Generate besar ala deck studio. */}
+        <div className="flex min-w-0 flex-col gap-2.5 lg:pr-5">
+          <div className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${isGenerating ? 'chunk-active bg-[#e8b84b]' : 'bg-cyan-300'}`}
+            />
+            <h2 className="text-[11px] font-bold uppercase tracking-[0.14em] text-room-300">
+              {t('deckTitle')}
+            </h2>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onGenerate}
             disabled={isGenerating || !canGenerate || !hasApiKey}
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex min-h-[54px] w-full items-center gap-3 rounded-xl bg-[#e8b84b] px-3.5 py-2 text-left text-room-950 shadow-[inset_0_1px_0_rgb(255_255_255/0.35),0_6px_18px_rgb(5_2_12/0.35)] transition-colors hover:bg-[#f0c35e] disabled:cursor-not-allowed disabled:bg-room-800 disabled:text-room-500 disabled:shadow-none cursor-pointer"
           >
-            {isGenerating ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                {t('generating')}
-              </>
-            ) : (
-              <>
-                <Volume2 className="w-4 h-4" aria-hidden="true" />
-                {t('generateAudio')}
-              </>
-            )}
+            <span
+              aria-hidden="true"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 border-current"
+            >
+              {isGenerating ? (
+                <Loader2 className="h-4.5 w-4.5 animate-spin" />
+              ) : (
+                <span className="h-3.5 w-3.5 rounded-full bg-current" />
+              )}
+            </span>
+            <span className="min-w-0 text-sm font-bold leading-tight">
+              {isGenerating ? t('generating') : t('generateAudio')}
+            </span>
           </button>
 
           {isGenerating && (
@@ -292,260 +319,292 @@ export function AudioPreviewBar({
               type="button"
               onClick={onCancel}
               aria-label={t('cancelAria')}
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-room-700 bg-room-800 px-4 py-2 text-sm font-semibold text-room-100 transition-colors hover:bg-room-700 cursor-pointer"
             >
               <X className="w-4 h-4" aria-hidden="true" />
               {t('cancel')}
             </button>
           )}
+
+          {!isGenerating && resumeInfo && (
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={onResume}
+                disabled={!canGenerate || !hasApiKey}
+                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-violet-300 px-4 py-2 text-sm font-semibold text-room-950 transition-colors hover:bg-violet-200 disabled:cursor-not-allowed disabled:bg-room-800 disabled:text-room-500 cursor-pointer"
+              >
+                {t('resumeGenerate', resumeInfo)}
+              </button>
+              <p className="text-[11px] leading-snug text-room-400">{t('resumeHint')}</p>
+            </div>
+          )}
+
+          {speakerCount === 3 && (
+            <p className="border-l-2 border-amber-400/70 pl-2.5 text-[11px] leading-snug text-amber-200">
+              {t('threeSpeakerHint')}
+            </p>
+          )}
+
+          <p className="mt-auto text-[11px] leading-snug text-room-500">{t('modelLine')}</p>
         </div>
-      </div>
 
-      <div className="grid gap-2 sm:grid-cols-[10rem_1fr_4rem] sm:items-center">
-        <label htmlFor="global-speed" className="text-xs font-semibold text-slate-200">
-          {t('speedLabel')}
-        </label>
-        <input
-          id="global-speed"
-          type="range"
-          min={SPEED_MIN}
-          max={SPEED_MAX}
-          step={SPEED_STEP}
-          value={speed}
-          onChange={(e) => onSpeedChange(Number(e.target.value))}
-          className="w-full h-2 bg-slate-800 rounded-lg accent-sky-400 cursor-pointer"
-        />
-        <output htmlFor="global-speed" className="text-sm font-mono tabular-nums text-sky-300 sm:text-right">
-          {locale === 'id' ? speed.toFixed(2).replace('.', ',') : speed.toFixed(2)}x
-        </output>
-        <p className="text-xs text-slate-500 leading-relaxed sm:col-span-3">{t('speedHint')}</p>
-        {isProcessingSpeed && (
-          <p role="status" className="text-xs text-slate-400 sm:col-span-3">{t('speedProcessing')}</p>
-        )}
-      </div>
+        {/* Tengah: status bagian chunk, player, dan speed global. */}
+        <div className="min-w-0 space-y-2 border-t border-room-800/70 pt-5 lg:border-x lg:border-t-0 lg:px-5 lg:pt-0">
+          <div className="space-y-1.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-room-400">
+                {t('chunkSegmentsAria')}
+              </span>
+              {isGenerating && generateProgress ? (
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className="shrink-0 font-mono text-xs tabular-nums text-[#e8b84b]"
+                >
+                  {t('generateProgress', generateProgress)}
+                </span>
+              ) : chunkSegments.length > 0 ? (
+                <span className="shrink-0 font-mono text-xs tabular-nums text-room-400">
+                  {t('plannedParts', { count: chunkSegments.length })}
+                </span>
+              ) : null}
+            </div>
 
-      {isGenerating && generateProgress && (
-        <div role="status" aria-live="polite" className="space-y-2">
-          <p className="text-xs font-medium text-sky-200">
-            {t('generateProgress', generateProgress)}
-          </p>
-          <div
-            role="progressbar"
-            aria-label={t('generateProgress', generateProgress)}
-            aria-valuemin={0}
-            aria-valuemax={generateProgress.total}
-            aria-valuenow={generateProgress.current}
-            className="h-2 overflow-hidden rounded-full bg-slate-800"
-          >
+            {chunkSegments.length > 0 ? (
+              <div role="list" aria-label={t('chunkSegmentsAria')} className="flex gap-1">
+                {chunkSegments.map((status, index) => (
+                  <span
+                    key={index}
+                    role="listitem"
+                    aria-label={chunkSegmentLabel(status, index + 1)}
+                    title={chunkSegmentLabel(status, index + 1)}
+                    className={`h-2.5 min-w-0 flex-1 rounded-[3px] ${chunkSegmentClass[status]}`}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div aria-hidden="true" className="h-2.5 rounded-[3px] bg-room-800/60" />
+            )}
+          </div>
+
+          {audioUrl ? (
             <div
-              className="h-full bg-sky-400 transition-all"
-              style={{ width: `${(generateProgress.current / generateProgress.total) * 100}%` }}
+              data-testid="audio-player-container"
+              className="flex items-center gap-3 rounded-xl border border-room-800 bg-room-950/60 px-3 py-2"
+            >
+              <audio
+                ref={audioRef}
+                src={audioUrl}
+                preload="metadata"
+                onLoadedMetadata={(e) => {
+                  const dur = e.currentTarget.duration;
+                  if (Number.isFinite(dur)) setDuration(dur);
+                }}
+                onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+                onEnded={() => {
+                  setIsPlaying(false);
+                  setCurrentTime(0);
+                }}
+                className="sr-only"
+              />
+
+              <button
+                type="button"
+                onClick={handleTogglePlay}
+                aria-label={isPlaying ? t('pauseAudio') : t('playAudio')}
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-violet-300 text-room-950 transition-colors hover:bg-violet-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300"
+              >
+                {isPlaying ? (
+                  <Pause className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Play className="w-4 h-4 ml-0.5" aria-hidden="true" />
+                )}
+              </button>
+
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="truncate font-medium text-room-200">
+                    {speakerCount === 1 ? t('audioResultTitleSingle') : t('audioResultTitle')}{lastTurnCount ? ` · ${lastTurnCount} turns` : ''}
+                  </span>
+                  <span className="shrink-0 font-mono tabular-nums text-room-400">
+                    {formatTime(currentTime)} / {formatTime(duration)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label={t('playbackProgressAria')}
+                  min={0}
+                  max={duration > 0 ? duration : 1}
+                  step={0.05}
+                  value={Math.min(currentTime, duration > 0 ? duration : 1)}
+                  onChange={(e) => handleSeek(Number(e.target.value))}
+                  className="w-full cursor-pointer rounded-full bg-room-800 accent-violet-300"
+                />
+              </div>
+            </div>
+          ) : isGenerating ? (
+            <div className="flex min-h-[60px] items-center gap-3 rounded-xl border border-room-800 bg-room-950/60 px-3.5 py-2">
+              <Loader2 className="w-5 h-5 shrink-0 animate-spin text-violet-300" aria-hidden="true" />
+              <p className="text-xs text-room-300">{t('generating')}</p>
+            </div>
+          ) : (
+            <div className="flex min-h-[60px] items-center gap-3 rounded-xl border border-dashed border-room-700/80 px-3.5 py-2">
+              <AudioLines className="w-5 h-5 shrink-0 text-room-500" aria-hidden="true" />
+              <p className="text-xs leading-snug text-room-500">{t('noAudioEmpty')}</p>
+            </div>
+          )}
+
+          <div className="grid grid-cols-[auto_minmax(0,1fr)_3.5rem] items-center gap-x-3 gap-y-1">
+            <label htmlFor="global-speed" className="whitespace-nowrap text-xs font-semibold text-room-200">
+              {t('speedLabel')}
+            </label>
+            <input
+              id="global-speed"
+              type="range"
+              min={SPEED_MIN}
+              max={SPEED_MAX}
+              step={SPEED_STEP}
+              value={speed}
+              onChange={(e) => onSpeedChange(Number(e.target.value))}
+              className="w-full min-w-0 cursor-pointer rounded-full bg-room-800 accent-violet-300"
             />
+            <output htmlFor="global-speed" className="text-right font-mono text-sm tabular-nums text-[#e8b84b]">
+              {locale === 'id' ? speed.toFixed(2).replace('.', ',') : speed.toFixed(2)}x
+            </output>
+            <p className="col-span-3 text-[11px] leading-snug text-room-500">{t('speedHint')}</p>
+            {isProcessingSpeed && (
+              <p role="status" className="col-span-3 text-[11px] text-cyan-200">{t('speedProcessing')}</p>
+            )}
           </div>
         </div>
-      )}
 
-      {!isGenerating && resumeInfo && (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <button
-            type="button"
-            onClick={onResume}
-            disabled={!canGenerate || !hasApiKey}
-            className="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 text-sm font-semibold text-slate-950 bg-amber-300 hover:bg-amber-200 disabled:bg-slate-800 disabled:text-slate-500 rounded-lg transition-colors cursor-pointer"
-          >
-            {t('resumeGenerate', resumeInfo)}
-          </button>
-          <p className="text-xs text-slate-400">{t('resumeHint')}</p>
-        </div>
-      )}
+        {/* Kanan: download gabungan dan export per turn. Export per turn
+            tidak bergantung pada audio hasil generate utuh; generate per
+            turn jalan sendiri, tiap turn jadi file bernomor urut dalam ZIP. */}
+        <div className="min-w-0 space-y-2.5 border-t border-room-800/70 pt-5 lg:border-t-0 lg:pl-5 lg:pt-0">
+          {audioUrl && (
+            <a
+              href={audioUrl}
+              download="dialoq-tts-output.wav"
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-violet-300 px-4 py-2 text-sm font-bold text-room-950 transition-colors hover:bg-violet-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300"
+            >
+              <Download className="w-4 h-4" aria-hidden="true" />
+              {t('downloadWav')}
+            </a>
+          )}
 
-      {!hasApiKey && (
-        <div
-          role="status"
-          className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3 text-xs text-amber-200 bg-amber-950/30 border border-amber-800/50 rounded-lg"
-        >
-          <span>
-            {t('noKeyBanner')}
-          </span>
-          <a
-            href="https://aistudio.google.com/apikey"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-sky-300 hover:text-sky-200 underline underline-offset-2 whitespace-nowrap shrink-0"
-          >
-            {t('createApiKey')}
-          </a>
-        </div>
-      )}
+          <div>
+            <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-room-300">
+              {t('perTurnExportTitle')}
+            </h3>
+            <p className="mt-1 text-[11px] leading-snug text-room-400">
+              {t('perTurnExportDesc')}
+            </p>
+          </div>
 
-      {errorMessage && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 p-3.5 text-xs text-rose-200 bg-rose-950/40 border border-rose-800/70 rounded-lg"
-        >
-          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
-          <span className="leading-relaxed">{errorMessage}</span>
-        </div>
-      )}
-
-      {!audioUrl && !isGenerating && (
-        <div className="flex items-center gap-3 px-4 py-5 border border-dashed border-slate-700/80 rounded-lg">
-          <AudioLines className="w-5 h-5 text-slate-500 shrink-0" aria-hidden="true" />
-          <p className="text-xs text-slate-500 leading-relaxed">
-            {t('noAudioEmpty')}
-          </p>
-        </div>
-      )}
-
-      {audioUrl && (
-        <div
-          data-testid="audio-player-container"
-          className="pt-4 border-t border-slate-800/80 flex flex-col md:flex-row md:items-center gap-4"
-        >
-          <audio
-            ref={audioRef}
-            src={audioUrl}
-            preload="metadata"
-            onLoadedMetadata={(e) => {
-              const dur = e.currentTarget.duration;
-              if (Number.isFinite(dur)) setDuration(dur);
-            }}
-            onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-            onEnded={() => {
-              setIsPlaying(false);
-              setCurrentTime(0);
-            }}
-            className="sr-only"
-          />
-
-          <div className="flex items-center gap-3 flex-1 min-w-0">
+          <div className="flex gap-2">
             <button
               type="button"
-              onClick={handleTogglePlay}
-              aria-label={isPlaying ? t('pauseAudio') : t('playAudio')}
-              className="inline-flex items-center justify-center w-12 h-12 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+              onClick={() => void handleExportPerTurn()}
+              disabled={isExporting || !hasApiKey || !canGenerate}
+              className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-room-700 bg-room-800 px-4 py-2 text-sm font-semibold text-room-100 transition-colors hover:bg-room-700 disabled:cursor-not-allowed disabled:text-room-500 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300"
             >
-              {isPlaying ? (
-                <Pause className="w-4 h-4" aria-hidden="true" />
+              {isExporting ? (
+                <>
+                  <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+                  <span className="min-w-0 leading-tight">
+                    {exportProgress
+                      ? exportProgress.chunks && exportProgress.chunks > 1
+                        ? t('perTurnExportChunkProgress', {
+                            current: exportProgress.current,
+                            total: exportProgress.total,
+                            chunk: exportProgress.chunk ?? 1,
+                            chunks: exportProgress.chunks,
+                          })
+                        : t('perTurnExportProgress', {
+                            current: exportProgress.current,
+                            total: exportProgress.total,
+                          })
+                      : t('perTurnExportButton')}
+                  </span>
+                </>
               ) : (
-                <Play className="w-4 h-4 ml-0.5" aria-hidden="true" />
+                <>
+                  <FileArchive className="w-4 h-4 shrink-0 text-violet-300" aria-hidden="true" />
+                  <span className="min-w-0 leading-tight">{t('perTurnExportButton')}</span>
+                </>
               )}
             </button>
 
-            <div className="flex-1 min-w-0 space-y-1">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-slate-300 font-medium truncate">
-                  {speakerCount === 1 ? t('audioResultTitleSingle') : t('audioResultTitle')}{lastTurnCount ? ` · ${lastTurnCount} turns` : ''}
-                </span>
-                <span className="font-mono tabular-nums text-slate-400 shrink-0">
-                  {formatTime(currentTime)} / {formatTime(duration)}
-                </span>
-              </div>
-              <input
-                type="range"
-                aria-label={t('playbackProgressAria')}
-                min={0}
-                max={duration > 0 ? duration : 1}
-                step={0.05}
-                value={Math.min(currentTime, duration > 0 ? duration : 1)}
-                onChange={(e) => handleSeek(Number(e.target.value))}
-                className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-sky-400"
-              />
-            </div>
+            {isExporting && (
+              <button
+                type="button"
+                onClick={handleCancelExport}
+                aria-label={t('perTurnExportCancelAria')}
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-room-700 bg-room-800 px-3.5 py-2 text-sm font-semibold text-room-100 transition-colors hover:bg-room-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+                {t('cancel')}
+              </button>
+            )}
           </div>
 
-          <a
-            href={audioUrl}
-            download="dialoq-tts-output.wav"
-            className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-          >
-            <Download className="w-4 h-4 text-sky-400" aria-hidden="true" />
-            {t('downloadWav')}
-          </a>
-        </div>
-      )}
-
-      {/* Export Per Turn — pilihan kedua selain download satu file di atas:
-          tiap turn jadi file bernomor urut dalam satu ZIP. Tidak bergantung
-          pada audio hasil generate utuh; generate per turn jalan sendiri. */}
-      <div className="pt-4 border-t border-slate-800/80 space-y-3">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-100">
-            {t('perTurnExportTitle')}
-          </h3>
-          <p className="mt-0.5 text-xs text-slate-400 leading-relaxed">
-            {t('perTurnExportDesc')}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleExportPerTurn()}
-            disabled={isExporting || !hasApiKey || !canGenerate}
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-          >
-            {isExporting ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                {exportProgress
-                  ? exportProgress.chunks && exportProgress.chunks > 1
-                    ? t('perTurnExportChunkProgress', {
-                        current: exportProgress.current,
-                        total: exportProgress.total,
-                        chunk: exportProgress.chunk ?? 1,
-                        chunks: exportProgress.chunks,
-                      })
-                    : t('perTurnExportProgress', {
-                        current: exportProgress.current,
-                        total: exportProgress.total,
-                      })
-                  : t('perTurnExportButton')}
-              </>
-            ) : (
-              <>
-                <FileArchive className="w-4 h-4 text-sky-400" aria-hidden="true" />
-                {t('perTurnExportButton')}
-              </>
-            )}
-          </button>
-
-          {isExporting && (
-            <button
-              type="button"
-              onClick={handleCancelExport}
-              aria-label={t('perTurnExportCancelAria')}
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          {exportNotice && (
+            <div
+              role={exportNotice.kind === 'error' ? 'alert' : 'status'}
+              className={`flex items-start gap-2.5 rounded-lg border p-3 text-xs leading-relaxed ${
+                exportNotice.kind === 'error'
+                  ? 'border-rose-800/70 bg-rose-950/40 text-rose-200'
+                  : exportNotice.kind === 'partial'
+                    ? 'border-amber-800/50 bg-amber-950/30 text-amber-200'
+                    : exportNotice.kind === 'success'
+                      ? 'border-cyan-800/70 bg-cyan-950/40 text-cyan-100'
+                      : 'border-room-700 bg-room-800/60 text-room-300'
+              }`}
             >
-              <X className="w-4 h-4" aria-hidden="true" />
-              {t('cancel')}
-            </button>
+              {exportNotice.kind === 'error' && (
+                <AlertCircle
+                  className="mt-0.5 w-4 h-4 shrink-0 text-rose-400"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="min-w-0">{exportNotice.text}</span>
+            </div>
           )}
         </div>
-
-        {exportNotice && (
-          <div
-            role={exportNotice.kind === 'error' ? 'alert' : 'status'}
-            className={`flex items-start gap-2.5 p-3.5 text-xs leading-relaxed rounded-lg border ${
-              exportNotice.kind === 'error'
-                ? 'text-rose-200 bg-rose-950/40 border-rose-800/70'
-                : exportNotice.kind === 'partial'
-                  ? 'text-amber-200 bg-amber-950/30 border-amber-800/50'
-                  : exportNotice.kind === 'success'
-                    ? 'text-emerald-200 bg-emerald-950/40 border-emerald-800/70'
-                    : 'text-slate-300 bg-slate-800/60 border-slate-700'
-            }`}
-          >
-            {exportNotice.kind === 'error' && (
-              <AlertCircle
-                className="w-4 h-4 text-rose-400 shrink-0 mt-0.5"
-                aria-hidden="true"
-              />
-            )}
-            <span>{exportNotice.text}</span>
-          </div>
-        )}
       </div>
+
+      {(!hasApiKey || errorMessage) && (
+        <div className="mt-3 space-y-2">
+          {!hasApiKey && (
+            <div
+              role="status"
+              className="flex flex-col gap-2 rounded-lg border border-amber-800/50 bg-amber-950/30 p-3 text-xs text-amber-200 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <span className="min-w-0 leading-relaxed">{t('noKeyBanner')}</span>
+              <a
+                href="https://aistudio.google.com/apikey"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 whitespace-nowrap text-violet-200 underline underline-offset-2 hover:text-violet-100"
+              >
+                {t('createApiKey')}
+              </a>
+            </div>
+          )}
+
+          {errorMessage && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-lg border border-rose-800/70 bg-rose-950/40 p-3.5 text-xs text-rose-200"
+            >
+              <AlertCircle className="mt-0.5 w-4 h-4 shrink-0 text-rose-400" aria-hidden="true" />
+              <span className="min-w-0 leading-relaxed">{errorMessage}</span>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }
