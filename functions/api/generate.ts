@@ -181,8 +181,7 @@ export interface PlannedTtsRequest {
  *   TIDAK BOLEH dikirim lewat mode multi.
  * - 2 speaker -> mode multi seperti semula.
  * - >2 speaker -> error, tanpa panggilan API (maksimal 2 speaker per
- *   generate; pengguna bisa memakai 2 dari 3 slot speaker, atau membagi
- *   naskah menjadi dua generate).
+ *   generate gabungan; 3 speaker tetap bisa lewat export per turn).
  */
 export function planTtsRequest(
   turns: SanitizedTurn[],
@@ -196,7 +195,7 @@ export function planTtsRequest(
   if (usedSpeakers.length > 2) {
     return {
       plan: null,
-      error: `Satu generate hanya mendukung maksimal 2 speaker. Naskah ini memakai ${usedSpeakers.length} speaker — pakai maksimal 2 speaker dalam satu generate, atau bagi naskah menjadi dua generate.`,
+      error: `Generate gabungan hanya mendukung maksimal 2 speaker. Naskah ini memakai ${usedSpeakers.length} speaker — pakai maksimal 2 speaker, atau gunakan Export Per Turn untuk 3 speaker.`,
     };
   }
 

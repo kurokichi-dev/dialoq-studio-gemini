@@ -4,7 +4,7 @@ Read in: [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [
 
 [![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
-[![Version](https://img.shields.io/badge/version-0.1.2%20Beta-blue)](https://dialoq-studio.pages.dev)
+[![Version](https://img.shields.io/badge/version-0.1.3%20Beta-blue)](https://dialoq-studio.pages.dev)
 
 **[Try it live → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
@@ -14,7 +14,7 @@ slots** (any **2 speakers per generate** — a Gemini API limit), set each
 speaker's voice and speaking style, generate, then listen and download
 the result as a **WAV file (24 kHz, 16-bit mono)**.
 
-> **Beta v0.1.2** — a single page, no account, no server of its own for data.
+> **Beta v0.1.3** — a single page, no account, no server of its own for data.
 > Your API key (Bring Your Own Key) is only stored in the browser's
 > `localStorage` and sent directly to Google — it is never stored on a server.
 
@@ -30,12 +30,21 @@ the result as a **WAV file (24 kHz, 16-bit mono)**.
   *Parsed Turns* tab
 - **Autosave** — the script and speaker settings are saved automatically in
   the browser, safe from accidental page refreshes
+- **Voice preview per speaker** — hear a short sample of the selected voice
+  before generating
+- **Dialogue templates** — 4 built-in templates, plus up to 20 templates you
+  save yourself in the browser
 - **Player + Download .WAV** — listen to the generated audio, then download it
+  as one combined file, or use **per-turn export** for numbered files
+  (01.wav, 02.wav, ...) in one ZIP — per-turn export also works with 3 speakers
 - **Auto-chunking up to 15,000 characters** — long scripts are split at turn
-  or sentence boundaries, generated sequentially with progress, and joined
-  into one WAV; completed parts can be resumed after a failure
-- **Global speed 0.75x–1.5x** — local pitch-preserving processing for the
-  preview, combined download, and per-turn export, with no extra API request
+  or sentence boundaries into sequential requests of up to about 3,500 spoken
+  characters each, generated with progress, and joined into one WAV; after a
+  failure or cancellation, generation can resume from the unfinished part
+  without redoing completed parts
+- **Global speed 0.75x–1.50x** — local pitch-preserving processing for the
+  preview, combined download, and per-turn export, with no extra API request;
+  speaker voice samples stay at normal speed
 - **Cancel & timeout** — each part is limited to **120 seconds** and generation
   can be cancelled with the **Cancel** button ("Batal" in the UI)
 - **87 unit tests** — parser, API key, workspace, WAV, generate, and server
@@ -49,7 +58,7 @@ the result as a **WAV file (24 kHz, 16-bit mono)**.
    ```
    Speaker 1: Grandma, this coffee is so bitter! <short pause> Where's the palm sugar?
    Speaker 2: <chuckle> I told you, tubruk is the only right way.
-   Speaker 3: Then you make it, Grandma. <laugh>
+   Speaker 1: Then you make it, Grandma. <laugh>
    ```
 
 4. Set each speaker's prebuilt voice + style, or a per-line style in the
@@ -110,14 +119,16 @@ bun run lint    # tsc --noEmit
 - `src/utils/chunkPlanner.ts` / `src/utils/wavAudio.ts` — sequential
   auto-chunking, PCM joining, and local WSOLA speed processing.
 
-## ⚠️ Limitations (Beta)
+## ⚠️ Limitations (Beta v0.1.3)
 
 - Audio can be downloaded as one combined file for the whole dialogue, or per turn as numbered files (01.wav, 02.wav, ...) bundled in one ZIP.
-- One generate supports at most **2 speakers** (a Gemini API limit). A
-  script with only one speaker is generated in single-voice mode
-  automatically; a script with 3 speakers must be split into two generates.
+- Combined generation supports at most **2 speakers** (a Gemini API limit).
+  A script with only one speaker is generated in single-voice mode
+  automatically; a script with 3 speakers can still use per-turn export.
 - Scripts are limited to **15,000 characters**. Long scripts use several
-  sequential requests, and each part is limited to **120 seconds**.
+  sequential requests of up to about 3,500 spoken characters each — so they
+  also use more of your API request quota — and each part is limited to
+  **120 seconds** (per part, not for the whole script).
 - The model is hardcoded to `gemini-3.8-flash-tts`; no other model can be
   selected yet.
 - The `/api/generate` endpoint has no rate limit; don't deploy it publicly

@@ -90,7 +90,7 @@ const idMessages = {
   heroTitle: 'Multi-Speaker Text-to-Speech Generator',
   heroSubtitle:
     'Paste naskah dialog Speaker 1, Speaker 2, dan Speaker 3 beserta vocal tags, atur karakter suara, lalu hasilkan audio WAV siap putar.',
-  footerVersion: 'Dialoq Studio v0.1.2 Beta — Multi-Speaker TTS · Gemini 3.8 Flash',
+  footerVersion: 'Dialoq Studio v0.1.3 Beta — Multi-Speaker TTS · Gemini 3.8 Flash',
   footerPrivacy:
     'API key milikmu tersimpan lokal di browser, tidak pernah dikirim ke server kami.',
   logoAlt: 'Logo Dialoq Studio',
@@ -237,7 +237,7 @@ Mendukung baris baru maupun inline dalam satu paragraf, serta vocal tags seperti
     'Tidak ada dialog yang valid. Gunakan format "Speaker 1: ...", "Speaker 2: ..." atau "Speaker 3: ..." pada transcript.',
   errorMissingVoice: 'Pilih voice untuk {speaker} terlebih dahulu.',
   errorTooManySpeakers:
-    'Satu generate hanya mendukung maksimal 2 speaker. Naskah ini memakai {count} speaker — pakai maksimal 2 speaker dalam satu generate, atau bagi naskah menjadi dua generate.',
+    'Generate gabungan hanya mendukung maksimal 2 speaker. Naskah ini memakai {count} speaker — pakai maksimal 2 speaker, atau gunakan Export Per Turn untuk 3 speaker.',
   errorChunkFailed: 'Bagian {current} dari {total} gagal: {message}',
   errorAudioProcess: 'Audio tidak dapat disambung atau diproses dengan aman. Coba generate ulang.',
 };
@@ -256,7 +256,7 @@ const enMessages: Messages = {
   heroTitle: 'Multi-Speaker Text-to-Speech Generator',
   heroSubtitle:
     'Paste a dialogue script for Speaker 1, Speaker 2, and Speaker 3 with vocal tags, pick each voice, then generate ready-to-play WAV audio.',
-  footerVersion: 'Dialoq Studio v0.1.2 Beta — Multi-Speaker TTS · Gemini 3.8 Flash',
+  footerVersion: 'Dialoq Studio v0.1.3 Beta — Multi-Speaker TTS · Gemini 3.8 Flash',
   footerPrivacy:
     'Your API key stays stored locally in your browser — never sent to our server.',
   logoAlt: 'Dialoq Studio logo',
@@ -403,7 +403,7 @@ Supports new lines or inline text in one paragraph, plus vocal tags like <short 
     'No valid dialogue. Use the "Speaker 1: ...", "Speaker 2: ..." or "Speaker 3: ..." format in the transcript.',
   errorMissingVoice: 'Choose a voice for {speaker} first.',
   errorTooManySpeakers:
-    'One generate supports at most 2 speakers. This transcript uses {count} speakers — use at most 2 speakers in one generate, or split the transcript into two generates.',
+    'Combined generation supports at most 2 speakers. This transcript uses {count} speakers — use at most 2 speakers, or use Export Per Turn for 3 speakers.',
   errorChunkFailed: 'Part {current} of {total} failed: {message}',
   errorAudioProcess: 'The audio could not be joined or processed safely. Try generating it again.',
 };
