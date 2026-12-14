@@ -10,9 +10,11 @@ Read in: [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [
 
 Dialoq Studio is a multi-speaker Text-to-Speech (TTS) studio in the browser,
 powered by **Gemini 3.8 Flash TTS**. Write a dialogue with up to **3 speaker
-slots** (any **2 speakers per combined generate** — a Gemini API limit), set
-each speaker's voice and speaking style, generate, then listen and download
-the result as a **WAV file (24 kHz, 16-bit mono)**.
+slots**, set each speaker's voice and speaking style, and choose how the
+combined audio is generated: **Efficient** (the default, multi-speaker, at
+most 2 speakers, fewer requests) or **Consistent** (each logical turn in its
+own single-speaker request, up to 3 speakers). Then listen and download the
+result as a **WAV file (24 kHz, 16-bit mono)**.
 
 > **v1.0.0** — a single page, no account, no server of its own for data.
 > Your API key (Bring Your Own Key) is stored in the browser's
@@ -22,6 +24,13 @@ the result as a **WAV file (24 kHz, 16-bit mono)**.
 
 ## ✨ Features
 
+- **Two generation modes** — **Efficient** (default) groups turns into
+  multi-speaker auto-chunking requests for at most 2 speakers and uses fewer
+  requests; **Consistent** generates each logical turn separately with only
+  that speaker in the request, supports 3 speakers in the combined audio,
+  and shows the planned turn/request count before you generate. Consistent
+  uses more quota and is not a guarantee of an identical voice (see
+  *Generation modes and Google quota* below)
 - **Recording-room UI** — a cast rail, a large script editor, and an audio
   deck; on mobile, a bottom nav switches between Script | Voices | Audio.
   New users get a short onboarding, and a help button brings it back anytime
@@ -39,13 +48,14 @@ the result as a **WAV file (24 kHz, 16-bit mono)**.
   +12 dB), conservative silence trimming at the start/end, and a 10 ms fade;
   toggles live in the audio deck, no extra API request, and it applies to the
   preview, combined download, and per-turn export
-- **Refresh-proof resume** — auto-chunking progress is kept in IndexedDB per
-  project (keyed by a fingerprint of the script, voices, and styles), so an
-  interrupted long script can continue from the unfinished part even after a
-  page refresh
-- **3 speaker slots** in one dialogue, each with its own voice and style
-  (a combined generate uses at most **2 speakers** — the Gemini API limit;
-  lines from the same speaker in a row are merged automatically)
+- **Refresh-proof resume** — generation progress in either mode is kept in
+  IndexedDB per project (keyed by a fingerprint of the mode, script, voices,
+  and styles), so an interrupted script can continue from the unfinished
+  requests even after a page refresh, without regenerating saved parts
+- **3 speaker slots** in one dialogue, each with its own voice and style.
+  Combined audio supports at most **2 speakers in Efficient mode** (the
+  Gemini multi-speaker limit) and **3 speakers in Consistent mode**;
+  consecutive lines from the same speaker may be merged into one logical turn
 - **30 Gemini prebuilt voices**, grouped into **Female (14)** and **Male (16)**
 - **Vocal tags** — insert `<chuckle>`, `<sigh>`, `<laugh>`, pauses, and more
   directly in the script
@@ -58,17 +68,20 @@ the result as a **WAV file (24 kHz, 16-bit mono)**.
 - **Player + Download .WAV** — listen to the generated audio, then download it
   as one combined file, or use **per-turn export** for numbered files
   (01.wav, 02.wav, ...) in one ZIP — per-turn export also works with 3 speakers
-- **Auto-chunking up to 15,000 characters** — long scripts are split at turn
-  or sentence boundaries into sequential requests of up to about 3,500 spoken
-  characters each, generated with progress, and joined into one WAV
+- **Auto-chunking up to 15,000 characters** — Efficient mode splits long
+  scripts at turn or sentence boundaries into sequential requests of up to
+  about 3,500 spoken characters each. Consistent mode keeps each logical
+  turn separate and splits only a turn longer than about 3,500 spoken
+  characters, so its request count can exceed its turn count. Progress is
+  shown and the parts are joined into one WAV
 - **Global speed 0.75x–1.50x** — local pitch-preserving processing for the
   preview, combined download, and per-turn export, with no extra API request;
   speaker voice samples stay at normal speed
 - **Cancel & timeout** — each part is limited to **120 seconds** and generation
   can be cancelled with the **Cancel** button ("Batal" in the Indonesian UI)
 - **Indonesian | English interface**, switchable in the top bar
-- **132 unit tests** — parser, API key, projects, presets, history/resume,
-  finishing, WAV, generate, and server
+- **Unit tests** — parser, API key, projects, presets, history/resume,
+  generation modes, quota (429) guidance, finishing, WAV, generate, and server
 
 ## 🚀 How to use
 
@@ -87,9 +100,66 @@ the result as a **WAV file (24 kHz, 16-bit mono)**.
    character preset), or a per-line style in the **Parsed Turns** tab.
    Supported vocal tags: `<short pause>`, `<long pause>`, `<chuckle>`,
    `<sigh>`, `<gasp>`, `<laugh>`, `<breath>`, `|mhm|`, `|yeah|`.
-5. Press **Generate Audio** in the audio deck → listen in the player →
-   **Download .WAV**. Speed and finishing toggles are in the deck too, and
-   past results stay available under **History**.
+5. In the audio deck, choose **Efficient** or **Consistent** and check the
+   planned turn/request count, then press **Generate Audio** → listen in the
+   player → **Download .WAV**. Speed and finishing toggles are in the deck
+   too, and past results stay available under **History**.
+
+## 🎛️ Generation modes and Google quota
+
+**Efficient (default).** Turns are grouped by auto-chunking into multi-speaker
+requests of up to about 3,500 spoken characters. In this mode, a combined
+generate can use at most **2 speakers**, because that is what a Gemini multi-speaker request
+accepts, and it uses the fewest requests. A one-speaker script is sent in
+single-voice mode automatically.
+
+**Consistent.** In a multi-speaker request, Gemini can occasionally swap or
+change a voice at an internal speaker boundary. Consistent mode avoids
+putting another speaker in the request at all: each logical turn is generated
+as its own single-speaker request, with only that speaker configured.
+Consecutive script lines from the same speaker may first be merged into one
+logical turn. This also allows **3 speakers in the combined audio**. A turn
+longer than about 3,500 spoken characters is split within that turn, so the
+number of requests can be higher than the number of turns; the deck shows the
+accurate planned turn and request count before you generate.
+
+Consistent requests run sequentially, with a **1-second delay** before the
+next newly generated request after a newly successful one (parts restored
+from resume are skipped). Between turns, the target is **280 ms of total
+boundary silence**: only the deficit is added, so silence already present in
+the audio is neither doubled nor trimmed, and a longer existing pause is
+left as it is. Parts of one long turn are joined directly. Progress is saved
+in IndexedDB per project for resume, and speed and finishing are still
+processed locally with no extra API request. Consistent mode prevents another
+speaker from entering a request, but it does **not** guarantee an identical
+voice: timbre and prosody may still vary slightly between requests.
+
+**Quota and 429s.** Consistent mode can make many more requests, so it can
+use quota much faster. Google's requests-per-minute (RPM),
+requests-per-day (RPD), and token limits vary by project and tier; Dialoq
+does not invent a limit for your key. Check yours in
+[Google AI Studio](https://aistudio.google.com/rate-limit?timeRange=last-28-days).
+The same guidance applies in Efficient mode. On a 429, generation stops
+cleanly with **no automatic retry** and shows how many requests (X/Y) and
+complete turns are saved in this browser:
+
+- **Per-minute limit:** if Google provides a wait time, the app shows a
+  countdown; otherwise, wait a bit and resume once rather than pressing
+  repeatedly.
+- **Token limit:** wait for the limit to recover, or shorten the script
+  (editing it discards the saved parts). Efficient mode uses fewer requests
+  but a similar number of tokens, so it may not get past this limit.
+- **Daily limit:** according to Google's documentation, the
+  requests-per-day (RPD) limit resets at **midnight Pacific time**. That
+  reset statement is for requests per day, not token limits.
+- **Unknown limit:** Google did not say which limit was reached; check
+  [Google AI Studio](https://aistudio.google.com/rate-limit?timeRange=last-28-days)
+  instead of retrying repeatedly.
+
+If the saved parts form an unbroken, contiguous run from the start, you can
+download that partial audio with the current speed and finishing, then resume
+the remainder later. Per-turn export also stops on a 429 without an automatic
+retry; turns that already succeeded are kept and downloaded in the ZIP.
 
 ## 🎙️ Voice list
 
@@ -116,7 +186,7 @@ Function, so generating works right away without deploying.
 
 ```bash
 bun run build   # production build to dist/
-bun run test    # 132 unit tests (parser, API key, projects, presets, history/resume, finishing, WAV, generate, server)
+bun run test    # unit tests (parser, API key, projects, presets, history/resume, generation modes, 429 guidance, finishing, WAV, generate, server)
 bun run lint    # tsc --noEmit
 ```
 
@@ -141,9 +211,11 @@ zone/domain, or use a KV / rate-limiting binding).
   preserves vocal tags, and builds the Gemini `speechConfig` payload.
 - `functions/api/generate.ts` — Pages Function: validates the request
   (method, origin, body size, voices, character counts) and sanitizes turns,
-  then calls `gemini-3.8-flash-tts` (v1beta, `multiSpeakerVoiceConfig`) with
-  the user's key. The raw PCM response is wrapped into a 24 kHz 16-bit mono
-  WAV. The key is never stored or logged.
+  then calls `gemini-3.8-flash-tts` (v1beta) with the user's key, in
+  single-speaker or multi-speaker configuration depending on the request.
+  The raw PCM response is wrapped into a 24 kHz 16-bit mono WAV, and only
+  sanitized 429 metadata (limit kind, wait time, reported limit) is returned
+  to the client. The key is never stored or logged.
 - `src/utils/projects.ts` — multiple local projects, autosave, v0.1.3
   workspace migration, and validated `.dialoq.json` import/export.
 - `src/utils/audioStore.ts` — IndexedDB generation history (12 entries /
@@ -153,22 +225,33 @@ zone/domain, or use a KV / rate-limiting binding).
 - `src/utils/apiKeyUtils.ts` — saves/reads the API key in `localStorage`.
 - `src/utils/generateAudio.ts` — one generate request; callers apply a
   120-second timeout per part and cancellation (AbortController).
+- `src/utils/generationMode.ts` / `src/utils/rateLimitGuidance.ts` — the
+  Efficient/Consistent request plans, the 1-second Consistent delay, the
+  280 ms total inter-turn silence target, partial-audio joining, and the
+  429 guidance.
 - `src/utils/chunkPlanner.ts` / `src/utils/wavAudio.ts` — sequential
-  auto-chunking, PCM joining, and local WSOLA speed processing.
+  auto-chunking, PCM joining (adding only the silence deficit at a boundary),
+  and local WSOLA speed processing.
 
 ## ⚠️ Limitations (v1.0.0)
 
-- Combined generation supports at most **2 speakers** (a Gemini API limit).
-  A script with only one speaker is generated in single-voice mode
-  automatically; a script with 3 speakers can still use per-turn export
-  (numbered files 01.wav, 02.wav, ... in one ZIP).
-- Scripts are limited to **15,000 characters**. Long scripts use several
-  sequential Gemini requests of up to about 3,500 spoken characters each —
-  so they also use more of your API request quota — and each part is limited
-  to **120 seconds** (per part, not for the whole script).
+- **Efficient mode** supports at most **2 speakers** in combined audio (the
+  Gemini multi-speaker limit). **Consistent mode** supports **3 speakers**
+  by generating each logical turn in a single-speaker request, and per-turn
+  export (numbered files 01.wav, 02.wav, ... in one ZIP) also supports 3.
+  Consistent mode is not a guarantee of an identical voice: timbre and
+  prosody may vary slightly between requests.
+- Scripts are limited to **15,000 characters**, and each request covers up to
+  about 3,500 spoken characters and is limited to **120 seconds** (per
+  request, not for the whole script). Consistent mode makes at least one
+  request per logical turn — more when a long turn is split — so check the
+  planned count and your own RPM/RPD/token limits in
+  [Google AI Studio](https://aistudio.google.com/rate-limit?timeRange=last-28-days);
+  limits vary by project and tier.
 - The model is fixed to `gemini-3.8-flash-tts`; no other model can be
   selected.
-- There is **no built-in server rate limit** (see Deploy above).
+- There is **no built-in server rate limit** (see Deploy above). The 429
+  guidance above is about Google's quota for your key, not a Dialoq limit.
 - Projects, history, presets, and resume data live only in your browser: if
   you clear browser storage (or switch browsers/devices), they are gone.
   Export projects you care about as `.dialoq.json`.

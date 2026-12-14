@@ -10,9 +10,25 @@ import type { SpeechTurnPayload, TtsGenerateRequest } from './transcriptParser';
  */
 export const CHUNK_MAX_SPOKEN_CHARS = 3500;
 
+/**
+ * Satu potongan teks di dalam chunk, dengan asal turn logisnya. `turnIndex`
+ * menunjuk indeks turn pada payload masukan; `partIndex`/`partCount`
+ * menjelaskan posisi potongan ini bila turn itu terlalu panjang dan harus
+ * dipecah. Metadata ini hanya untuk perencanaan/progres — tidak pernah
+ * dikirim ke API.
+ */
+export interface PlannedChunkPiece {
+  turn: SpeechTurnPayload;
+  turnIndex: number;
+  partIndex: number;
+  partCount: number;
+}
+
 export interface PlannedChunk {
   turns: SpeechTurnPayload[];
   charCount: number;
+  /** Sejajar persis dengan `turns` (urutan dan jumlah yang sama). */
+  pieces: PlannedChunkPiece[];
 }
 
 interface ProtectedSpan {
@@ -137,25 +153,39 @@ export function planChunks(
   turns: SpeechTurnPayload[],
   budget = CHUNK_MAX_SPOKEN_CHARS
 ): PlannedChunk[] {
-  const pieces: SpeechTurnPayload[] = [];
-  for (const turn of turns) {
-    for (const text of splitLongText(turn.text, budget)) {
-      pieces.push({ text, speechMetadata: { ...turn.speechMetadata } });
-    }
-  }
+  const pieces: PlannedChunkPiece[] = [];
+  turns.forEach((turn, turnIndex) => {
+    const texts = splitLongText(turn.text, budget);
+    texts.forEach((text, partIndex) => {
+      pieces.push({
+        turn: { text, speechMetadata: { ...turn.speechMetadata } },
+        turnIndex,
+        partIndex,
+        partCount: texts.length,
+      });
+    });
+  });
+
+  const toChunk = (chunkPieces: PlannedChunkPiece[]): PlannedChunk => {
+    const chunkTurns = chunkPieces.map((piece) => piece.turn);
+    return { turns: chunkTurns, charCount: chunkCharCount(chunkTurns), pieces: chunkPieces };
+  };
 
   const chunks: PlannedChunk[] = [];
-  let current: SpeechTurnPayload[] = [];
+  let current: PlannedChunkPiece[] = [];
   for (const piece of pieces) {
     const candidate = [...current, piece];
-    if (current.length > 0 && chunkCharCount(candidate) > budget) {
-      chunks.push({ turns: current, charCount: chunkCharCount(current) });
+    if (
+      current.length > 0 &&
+      chunkCharCount(candidate.map((entry) => entry.turn)) > budget
+    ) {
+      chunks.push(toChunk(current));
       current = [piece];
     } else {
       current = candidate;
     }
   }
-  if (current.length > 0) chunks.push({ turns: current, charCount: chunkCharCount(current) });
+  if (current.length > 0) chunks.push(toChunk(current));
   return chunks;
 }
 

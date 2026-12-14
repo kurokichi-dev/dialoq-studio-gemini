@@ -6,8 +6,17 @@ import { planChunkPayloads } from '../utils/chunkPlanner';
 import { applySpeedToWav, concatWavBytes, SPEED_MAX, SPEED_MIN, SPEED_STEP } from '../utils/wavAudio';
 import {
   GENERATE_TIMEOUT_MS,
+  GenerateAudioError,
   requestGenerateAudio,
+  type RateLimitKind,
 } from '../utils/generateAudio';
+import type { StoredRateLimit } from '../utils/audioStore';
+import type { GenerationMode } from '../utils/generationMode';
+import {
+  AI_STUDIO_RATE_LIMIT_URL,
+  buildRateLimitGuidance,
+  rateLimitTitle,
+} from '../utils/rateLimitGuidance';
 import { useI18n } from '../utils/i18nContext';
 import {
   buildPerTurnZip,
@@ -36,7 +45,14 @@ interface AudioPreviewBarProps {
   speed: number;
   onSpeedChange: (speed: number) => void;
   isProcessingSpeed: boolean;
-  generateProgress: { current: number; total: number } | null;
+  generateProgress: {
+    current: number;
+    total: number;
+    turnCurrent: number | null;
+    turnTotal: number;
+    partCurrent: number | null;
+    partTotal: number | null;
+  } | null;
   resumeInfo: { current: number; total: number } | null;
   /** Status abstrak tiap bagian chunk (bukan waveform) — urut sesuai rencana. */
   chunkSegments: Array<'done' | 'active' | 'failed' | 'pending'>;
@@ -49,6 +65,23 @@ interface AudioPreviewBarProps {
   onOpenHistory: () => void;
   /** Pemberitahuan halus (mis. riwayat tidak bisa disimpan), bukan error generate. */
   noticeMessage: string | null;
+  generationMode: GenerationMode;
+  onGenerationModeChange: (mode: GenerationMode) => void;
+  /** Perkiraan dari rencana sebenarnya; null bila naskah belum bisa direncanakan. */
+  planInfo: { turnCount: number; requestCount: number } | null;
+  /** Keadaan 429 titik resume yang sedang ditampilkan, bila ada. */
+  rateLimitInfo: {
+    rateLimit: StoredRateLimit;
+    mode: GenerationMode;
+    completedRequests: number;
+    totalRequests: number;
+    completedTurns: number;
+    totalTurns: number;
+    hasPartial: boolean;
+  } | null;
+  /** Mode resume tersimpan bila berbeda dari mode yang dipilih. */
+  otherResumeMode: GenerationMode | null;
+  onDownloadPartial: () => void;
 }
 
 type ExportNoticeKind = 'success' | 'partial' | 'error' | 'cancelled';
@@ -78,6 +111,12 @@ export function AudioPreviewBar({
   onDiscardResume,
   onOpenHistory,
   noticeMessage,
+  generationMode,
+  onGenerationModeChange,
+  planInfo,
+  rateLimitInfo,
+  otherResumeMode,
+  onDownloadPartial,
 }: AudioPreviewBarProps) {
   const { t, locale } = useI18n();
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -96,6 +135,7 @@ export function AudioPreviewBar({
   const [exportNotice, setExportNotice] = useState<{
     kind: ExportNoticeKind;
     text: string;
+    rateLimitLink?: boolean;
   } | null>(null);
   const exportAbortRef = useRef<AbortController | null>(null);
   const exportTimeoutRef = useRef<number | null>(null);
@@ -118,6 +158,28 @@ export function AudioPreviewBar({
     };
   }, []);
 
+  // Jam hitungan mundur 429 — hanya berdetak selama waktu tunggu Google
+  // belum lewat, dan hanya me-render ulang deck ini. Waktu dibaca segar
+  // di tiap render, bukan disimpan di state: state jam dari saat deck
+  // pertama kali dimuat membuat render pertama panel menampilkan sisa
+  // tunggu yang lebih besar daripada yang diberikan Google.
+  const [, setClockTick] = useState(0);
+  const retryAt = rateLimitInfo?.rateLimit.retryAt;
+  useEffect(() => {
+    if (!retryAt || retryAt <= Date.now()) return;
+    const timer = window.setInterval(() => {
+      setClockTick((tick) => tick + 1);
+      if (Date.now() >= retryAt) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [retryAt]);
+  const now = Date.now();
+
+  const rateLimitGuidance = rateLimitInfo
+    ? buildRateLimitGuidance({ ...rateLimitInfo, now, locale })
+    : null;
+  const rateLimitBlocking = rateLimitGuidance?.blocksResume ?? false;
+
   const triggerDownload = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -135,8 +197,10 @@ export function AudioPreviewBar({
    * fallback), lalu bungkus file bernomor urut jadi satu ZIP.
    *
    * Satu turn gagal tidak menghentikan turn lain: turn yang gagal dicatat
-   * nomornya, sisanya tetap di-ZIP dan dilaporkan. Batal menghentikan
-   * loop tanpa mengunduh apa pun.
+   * nomornya, sisanya tetap di-ZIP dan dilaporkan. Pengecualian 429:
+   * batas kuota menghentikan export saat itu juga tanpa retry otomatis
+   * (turn berikutnya hampir pasti ditolak juga), turn yang sudah selesai
+   * tetap di-ZIP. Batal menghentikan loop tanpa mengunduh apa pun.
    */
   const handleExportPerTurn = async () => {
     if (isExporting) return;
@@ -153,6 +217,8 @@ export function AudioPreviewBar({
     const total = turns.length;
     const successes: PerTurnZipFile[] = [];
     const failures: number[] = [];
+    let rateLimitedAt: number | null = null;
+    let rateLimitedKind: RateLimitKind = 'unknown';
 
     for (let i = 0; i < total; i++) {
       if (exportCancelledRef.current) break;
@@ -202,6 +268,11 @@ export function AudioPreviewBar({
       } catch (err: unknown) {
         const original = err instanceof ChunkedGenerationError ? err.originalError : err;
         if (original instanceof DOMException && original.name === 'AbortError' && exportCancelledRef.current) break;
+        if (original instanceof GenerateAudioError && original.status === 429) {
+          rateLimitedAt = i + 1;
+          rateLimitedKind = original.rateLimit?.kind ?? 'unknown';
+          break;
+        }
         failures.push(i + 1);
       }
     }
@@ -211,6 +282,25 @@ export function AudioPreviewBar({
 
     if (exportCancelledRef.current) {
       setExportNotice({ kind: 'cancelled', text: t('perTurnExportCancelled') });
+      return;
+    }
+    if (rateLimitedAt !== null) {
+      if (successes.length > 0) {
+        triggerDownload(buildPerTurnZip(successes), PER_TURN_ZIP_FILENAME);
+      }
+      setExportNotice({
+        kind: successes.length > 0 ? 'partial' : 'error',
+        text: `${rateLimitTitle(rateLimitedKind, locale)}. ${
+          successes.length > 0
+            ? t('perTurnExportRateLimited', {
+                current: rateLimitedAt,
+                total,
+                success: successes.length,
+              })
+            : t('perTurnExportRateLimitedNone', { current: rateLimitedAt, total })
+        }`,
+        rateLimitLink: true,
+      });
       return;
     }
     if (successes.length === 0) {
@@ -281,6 +371,33 @@ export function AudioPreviewBar({
           ? t('chunkPartFailed', { current })
           : t('chunkPartPending', { current });
 
+  // Konsisten melaporkan request sekaligus turn-nya (dan potongannya bila
+  // turn panjang dipecah); Hemat tetap "bagian" seperti semula.
+  const progressLabel = !generateProgress
+    ? null
+    : generationMode === 'consistent' && generateProgress.turnCurrent !== null
+      ? generateProgress.partTotal !== null &&
+        generateProgress.partTotal > 1 &&
+        generateProgress.partCurrent !== null
+        ? t('generateProgressConsistentPart', {
+            current: generateProgress.current,
+            total: generateProgress.total,
+            turn: generateProgress.turnCurrent,
+            turns: generateProgress.turnTotal,
+            part: generateProgress.partCurrent,
+            parts: generateProgress.partTotal,
+          })
+        : t('generateProgressConsistent', {
+            current: generateProgress.current,
+            total: generateProgress.total,
+            turn: generateProgress.turnCurrent,
+            turns: generateProgress.turnTotal,
+          })
+      : t('generateProgress', {
+          current: generateProgress.current,
+          total: generateProgress.total,
+        });
+
   const chunkSegmentClass: Record<(typeof chunkSegments)[number], string> = {
     done: 'bg-violet-300',
     active: 'chunk-active bg-[#e8b84b]',
@@ -291,25 +408,91 @@ export function AudioPreviewBar({
   return (
     <section
       aria-label={t('previewSectionAria')}
-      className="deck-face h-full overflow-y-auto border-t border-room-800/90 px-4 py-4 sm:px-5 lg:h-auto lg:overflow-visible lg:py-3"
+      className="deck-face h-full overflow-y-auto border-t border-room-800/90 px-4 py-4 sm:px-5 lg:h-auto lg:max-h-[calc(100dvh-4rem)] lg:py-3"
     >
-      <div className="grid gap-5 lg:grid-cols-[200px_minmax(0,1fr)_280px] lg:gap-0 xl:grid-cols-[224px_minmax(0,1fr)_304px]">
+      {/* Strip mode di atas deck: di kolom transport yang sempit, pilihan
+          mode + keterangan + perkiraan + peringatan kuota membuat deck
+          jauh lebih tinggi daripada isinya (panel 429 sampai terpotong
+          di viewport pendek). Sejajar di desktop, bertumpuk di mobile. */}
+      <div className="mb-3 flex min-w-0 flex-col gap-2 border-b border-room-800/70 pb-3 lg:mb-2.5 lg:flex-row lg:items-center lg:gap-4 lg:pb-2.5">
+        <div className="flex shrink-0 items-center gap-2">
+          <span
+            aria-hidden="true"
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${isGenerating ? 'chunk-active bg-[#e8b84b]' : 'bg-cyan-300'}`}
+          />
+          <h2 className="text-[11px] font-bold uppercase tracking-[0.14em] text-room-300">
+            {t('deckTitle')}
+          </h2>
+        </div>
+
+        {/* Mode generate: dua tombol aria-pressed, jadi Tab + Enter/Spasi
+            jalan tanpa pola radiogroup yang harus dirawat sendiri. */}
+        <div className="flex min-w-0 shrink-0 items-center gap-2.5">
+          <span
+            id="generation-mode-label"
+            className="shrink-0 text-[11px] font-semibold text-room-300"
+          >
+            {t('modeLabel')}
+          </span>
+          <div
+            role="group"
+            aria-labelledby="generation-mode-label"
+            className="grid min-w-0 flex-1 grid-cols-2 gap-1 rounded-lg border border-room-800 bg-room-950 p-1 lg:w-56 lg:flex-none"
+          >
+              {(
+                [
+                  { mode: 'efficient', label: t('modeEfficient') },
+                  { mode: 'consistent', label: t('modeConsistent') },
+                ] as Array<{ mode: GenerationMode; label: string }>
+              ).map(({ mode, label }) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={generationMode === mode}
+                  disabled={isGenerating}
+                  onClick={() => onGenerationModeChange(mode)}
+                  className={`min-h-[44px] min-w-0 cursor-pointer rounded-md px-2 text-xs font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed lg:min-h-[38px] ${
+                    generationMode === mode
+                      ? 'bg-violet-300 text-room-950'
+                      : 'text-room-300 hover:bg-room-800 hover:text-room-50 disabled:text-room-500'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+          </div>
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] leading-snug text-room-400">
+            {generationMode === 'consistent' ? t('modeConsistentDesc') : t('modeEfficientDesc')}
+            {planInfo && (
+              <>
+                {' '}
+                <span className="whitespace-nowrap font-mono tabular-nums text-cyan-200">
+                  {t('modeEstimate', {
+                    turns: planInfo.turnCount,
+                    requests: planInfo.requestCount,
+                  })}
+                </span>
+              </>
+            )}
+          </p>
+          {generationMode === 'consistent' && planInfo && (
+            <p className="mt-0.5 text-[11px] leading-snug text-amber-200">
+              {t('modeConsistentQuotaWarning')}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-[232px_minmax(0,1fr)_272px] lg:gap-0 xl:grid-cols-[248px_minmax(0,1fr)_304px]">
         {/* Kiri: transport — tombol Generate besar ala deck studio. */}
         <div className="flex min-w-0 flex-col gap-2.5 lg:pr-5">
-          <div className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className={`h-1.5 w-1.5 shrink-0 rounded-full ${isGenerating ? 'chunk-active bg-[#e8b84b]' : 'bg-cyan-300'}`}
-            />
-            <h2 className="text-[11px] font-bold uppercase tracking-[0.14em] text-room-300">
-              {t('deckTitle')}
-            </h2>
-          </div>
-
           <button
             type="button"
             onClick={onGenerate}
-            disabled={isGenerating || !canGenerate || !hasApiKey}
+            disabled={isGenerating || !canGenerate || !hasApiKey || rateLimitBlocking}
             className="flex min-h-[54px] w-full items-center gap-3 rounded-xl bg-[#e8b84b] px-3.5 py-2 text-left text-room-950 shadow-[inset_0_1px_0_rgb(255_255_255/0.35),0_6px_18px_rgb(5_2_12/0.35)] transition-colors hover:bg-[#f0c35e] disabled:cursor-not-allowed disabled:bg-room-800 disabled:text-room-500 disabled:shadow-none cursor-pointer"
           >
             <span
@@ -344,16 +527,23 @@ export function AudioPreviewBar({
               <button
                 type="button"
                 onClick={onResume}
-                disabled={!canGenerate || !hasApiKey}
+                disabled={!canGenerate || !hasApiKey || rateLimitBlocking}
                 className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-violet-300 px-4 py-2 text-sm font-semibold text-room-950 transition-colors hover:bg-violet-200 disabled:cursor-not-allowed disabled:bg-room-800 disabled:text-room-500 cursor-pointer"
               >
-                {t('resumeGenerate', resumeInfo)}
+                {generationMode === 'consistent'
+                  ? t('resumeGenerateRequest', resumeInfo)
+                  : t('resumeGenerate', resumeInfo)}
               </button>
-              <p className="text-[11px] leading-snug text-room-400">{t('resumeHint')}</p>
+              {/* Saat panel 429 tampil, panel itu sudah menyebut bagian
+                  yang tersimpan — hint yang sama di sini hanya menambah
+                  tinggi deck. */}
+              {!rateLimitGuidance && (
+                <p className="text-[11px] leading-snug text-room-400">{t('resumeHint')}</p>
+              )}
               <button
                 type="button"
                 onClick={onDiscardResume}
-                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-room-400 transition-colors hover:bg-room-800/70 hover:text-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300"
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg px-2 lg:min-h-[36px] text-xs font-medium text-room-400 transition-colors hover:bg-room-800/70 hover:text-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
                 {t('resumeDiscard')}
@@ -361,7 +551,15 @@ export function AudioPreviewBar({
             </div>
           )}
 
-          {speakerCount === 3 && (
+          {otherResumeMode && !isGenerating && (
+            <p className="border-l-2 border-cyan-300/70 pl-2.5 text-[11px] leading-snug text-cyan-100">
+              {t('modeOtherResume', {
+                mode: otherResumeMode === 'consistent' ? t('modeConsistent') : t('modeEfficient'),
+              })}
+            </p>
+          )}
+
+          {speakerCount === 3 && generationMode === 'efficient' && (
             <p className="border-l-2 border-amber-400/70 pl-2.5 text-[11px] leading-snug text-amber-200">
               {t('threeSpeakerHint')}
             </p>
@@ -381,19 +579,27 @@ export function AudioPreviewBar({
                 <span
                   role="status"
                   aria-live="polite"
-                  className="shrink-0 font-mono text-xs tabular-nums text-[#e8b84b]"
+                  className="min-w-0 text-right font-mono text-xs tabular-nums text-[#e8b84b]"
                 >
-                  {t('generateProgress', generateProgress)}
+                  {progressLabel}
                 </span>
               ) : chunkSegments.length > 0 ? (
                 <span className="shrink-0 font-mono text-xs tabular-nums text-room-400">
-                  {t('plannedParts', { count: chunkSegments.length })}
+                  {generationMode === 'consistent'
+                    ? t('plannedRequests', { count: chunkSegments.length })
+                    : t('plannedParts', { count: chunkSegments.length })}
                 </span>
               ) : null}
             </div>
 
             {chunkSegments.length > 0 ? (
-              <div role="list" aria-label={t('chunkSegmentsAria')} className="flex gap-1">
+              <div
+                role="list"
+                aria-label={t('chunkSegmentsAria')}
+                className={`flex overflow-hidden ${
+                  chunkSegments.length <= 32 ? 'gap-1' : chunkSegments.length <= 80 ? 'gap-px' : 'gap-0'
+                }`}
+              >
                 {chunkSegments.map((status, index) => (
                   <span
                     key={index}
@@ -619,7 +825,22 @@ export function AudioPreviewBar({
                   aria-hidden="true"
                 />
               )}
-              <span className="min-w-0">{exportNotice.text}</span>
+              <span className="min-w-0">
+                {exportNotice.text}
+                {exportNotice.rateLimitLink && (
+                  <>
+                    {' '}
+                    <a
+                      href={AI_STUDIO_RATE_LIMIT_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-violet-200 underline underline-offset-2 hover:text-violet-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                    >
+                      {t('rateLimitCheckLink')}
+                    </a>
+                  </>
+                )}
+              </span>
             </div>
           )}
 
@@ -635,7 +856,7 @@ export function AudioPreviewBar({
         </div>
       </div>
 
-      {(!hasApiKey || errorMessage || noticeMessage) && (
+      {(!hasApiKey || errorMessage || noticeMessage || rateLimitGuidance) && (
         <div className="mt-3 space-y-2">
           {!hasApiKey && (
             <div
@@ -657,6 +878,61 @@ export function AudioPreviewBar({
           {noticeMessage && (
             <div role="status" className="rounded-lg border border-cyan-800/70 bg-cyan-950/40 p-3 text-xs leading-relaxed text-cyan-100">
               {noticeMessage}
+            </div>
+          )}
+
+          {rateLimitGuidance && rateLimitInfo && (
+            <div className="flex items-start gap-2.5 rounded-lg border border-amber-800/60 bg-amber-950/30 p-3.5 text-xs text-amber-100">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+              {/* Desktop: panduan di kiri, aksi di kanan — panel tidak
+                  memakan tinggi deck dua kali lipat. Mobile bertumpuk. */}
+              <div className="min-w-0 flex-1 lg:flex lg:items-center lg:gap-6">
+                <div className="min-w-0 flex-1">
+                {/* Hanya bagian yang diam yang diumumkan; hitungan mundur
+                    di bawahnya bisa dibaca kapan saja tanpa berbunyi
+                    tiap detik di screen reader. */}
+                <div role="status">
+                  <p className="font-bold">{rateLimitGuidance.title}</p>
+                  {rateLimitGuidance.messages.map((message) => (
+                    <p key={message} className="mt-1 leading-relaxed">
+                      {message}
+                    </p>
+                  ))}
+                </div>
+                {rateLimitGuidance.retryMessage && (
+                  <p className="mt-1 font-mono tabular-nums text-amber-200">
+                    {rateLimitGuidance.retryMessage}
+                  </p>
+                )}
+                </div>
+                <div className="shrink-0 lg:max-w-72">
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 lg:mt-0">
+                  {rateLimitInfo.hasPartial && (
+                    <button
+                      type="button"
+                      onClick={onDownloadPartial}
+                      className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-amber-300/50 bg-amber-300/10 px-3.5 py-2 text-xs font-bold text-amber-100 transition-colors hover:bg-amber-300/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 lg:min-h-[38px]"
+                    >
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                      {t('rateLimitPartialDownload')}
+                    </button>
+                  )}
+                  <a
+                    href={AI_STUDIO_RATE_LIMIT_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[44px] items-center rounded-lg px-2 font-semibold text-violet-200 underline underline-offset-2 hover:text-violet-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 lg:min-h-[38px]"
+                  >
+                    {t('rateLimitCheckLink')}
+                  </a>
+                </div>
+                {rateLimitInfo.hasPartial && (
+                  <p className="mt-1.5 text-[11px] leading-snug text-amber-200/80">
+                    {t('rateLimitPartialHint')}
+                  </p>
+                )}
+                </div>
+              </div>
             </div>
           )}
 

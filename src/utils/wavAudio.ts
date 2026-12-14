@@ -93,13 +93,7 @@ export function encodeWav(wav: ParsedWav): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/** Sambung PCM langsung, tanpa crossfade/jeda tambahan yang dapat memotong kata. */
-export function concatWavBytes(parts: Uint8Array[]): Uint8Array {
-  if (parts.length === 0) throw new Error('Tidak ada audio untuk disambung.');
-  if (parts.length === 1) {
-    parseWav(parts[0]);
-    return parts[0];
-  }
+function parseCompatibleWavParts(parts: Uint8Array[]): ParsedWav[] {
   const parsed = parts.map(parseWav);
   const first = parsed[0];
   for (const part of parsed.slice(1)) {
@@ -112,12 +106,118 @@ export function concatWavBytes(parts: Uint8Array[]): Uint8Array {
       throw new Error('Format audio antar-bagian tidak sama, jadi tidak aman disambung.');
     }
   }
+  return parsed;
+}
+
+/** Sambung PCM langsung, tanpa crossfade/jeda tambahan yang dapat memotong kata. */
+export function concatWavBytes(parts: Uint8Array[]): Uint8Array {
+  if (parts.length === 0) throw new Error('Tidak ada audio untuk disambung.');
+  if (parts.length === 1) {
+    parseWav(parts[0]);
+    return parts[0];
+  }
+  const parsed = parseCompatibleWavParts(parts);
   const pcm = new Uint8Array(parsed.reduce((sum, part) => sum + part.pcm.length, 0));
   let offset = 0;
   for (const part of parsed) {
     pcm.set(part.pcm, offset);
     offset += part.pcm.length;
   }
+  return encodeWav({ ...parsed[0], pcm });
+}
+
+/**
+ * Ambang "hampir hening" untuk mengukur jeda yang sudah ada di tepi bagian
+ * audio: -50 dBFS (sekitar ±104 pada PCM 16-bit). Sengaja lebih rendah
+ * daripada ambang trim finishing (-45 dBFS): suara sangat pelan di akhir
+ * kata tidak dihitung sebagai hening, jadi jeda antar-turn tidak jadi
+ * terlalu sempit. Hening hasil TTS biasanya nyaris nol digital, jadi
+ * ambang ini tetap menangkapnya.
+ */
+export const BOUNDARY_SILENCE_THRESHOLD_DBFS = -50;
+const BOUNDARY_SILENCE_THRESHOLD =
+  32768 * Math.pow(10, BOUNDARY_SILENCE_THRESHOLD_DBFS / 20);
+
+function frameIsNearSilent(wav: ParsedWav, view: DataView, frame: number): boolean {
+  for (let channel = 0; channel < wav.channels; channel++) {
+    const sample = view.getInt16((frame * wav.channels + channel) * 2, true);
+    if (Math.abs(sample) > BOUNDARY_SILENCE_THRESHOLD) return false;
+  }
+  return true;
+}
+
+/**
+ * Jumlah frame hampir-hening berurutan dari satu tepi, berhenti menghitung
+ * sesudah `limit` frame — pemanggil hanya perlu tahu apakah hening yang
+ * sudah ada mencapai target jeda, bukan panjang persis hening yang panjang.
+ */
+function edgeSilenceFrames(wav: ParsedWav, edge: 'start' | 'end', limit: number): number {
+  if (limit <= 0) return 0;
+  const frames = wav.pcm.length / (wav.channels * 2);
+  const view = new DataView(wav.pcm.buffer, wav.pcm.byteOffset, wav.pcm.byteLength);
+  let count = 0;
+  while (count < Math.min(limit, frames)) {
+    const frame = edge === 'start' ? count : frames - 1 - count;
+    if (!frameIsNearSilent(wav, view, frame)) break;
+    count++;
+  }
+  return count;
+}
+
+/**
+ * Sambung bagian WAV dengan target hening total per batas.
+ *
+ * `boundaryTargetMs[i]` adalah target hening di antara `parts[i]` dan
+ * `parts[i + 1]` (panjangnya harus tepat `parts.length - 1`); 0 berarti
+ * sambung langsung. Untuk target positif, hening yang sudah ada di ekor
+ * bagian kiri dan kepala bagian kanan diukur dulu (per-frame, semua channel
+ * harus di bawah ambang), lalu hanya kekurangannya yang ditambah sebagai
+ * frame nol — jeda tidak pernah digandakan dan tidak ada audio yang
+ * dipotong, jadi batas yang sudah punya hening lebih panjang dari target
+ * dibiarkan apa adanya. Tambahan dengan sendirinya terkurung di antara 0
+ * dan target.
+ */
+export function concatWavBytesWithBoundarySilence(
+  parts: Uint8Array[],
+  boundaryTargetMs: ReadonlyArray<number>
+): Uint8Array {
+  if (parts.length === 0) throw new Error('Tidak ada audio untuk disambung.');
+  if (boundaryTargetMs.length !== parts.length - 1) {
+    throw new Error('Jumlah target jeda harus tepat satu per batas antar-bagian.');
+  }
+  for (const target of boundaryTargetMs) {
+    if (!Number.isFinite(target) || target < 0) {
+      throw new Error('Target jeda antar-bagian tidak valid.');
+    }
+  }
+  if (parts.length === 1) {
+    parseWav(parts[0]);
+    return parts[0];
+  }
+
+  const parsed = parseCompatibleWavParts(parts);
+  const first = parsed[0];
+  const frameBytes = first.channels * 2;
+  const addedFrames = boundaryTargetMs.map((targetMs, index) => {
+    const targetFrames = Math.round((targetMs / 1000) * first.sampleRate);
+    if (targetFrames <= 0) return 0;
+    const existing =
+      edgeSilenceFrames(parsed[index], 'end', targetFrames) +
+      edgeSilenceFrames(parsed[index + 1], 'start', targetFrames);
+    return Math.max(0, targetFrames - existing);
+  });
+
+  const pcm = new Uint8Array(
+    parsed.reduce((sum, part) => sum + part.pcm.length, 0) +
+      addedFrames.reduce((sum, frames) => sum + frames * frameBytes, 0)
+  );
+  let offset = 0;
+  parsed.forEach((part, index) => {
+    pcm.set(part.pcm, offset);
+    offset += part.pcm.length;
+    // Frame tambahan adalah nol; Uint8Array baru sudah nol semua.
+    if (index < addedFrames.length) offset += addedFrames[index] * frameBytes;
+  });
   return encodeWav({ ...first, pcm });
 }
 

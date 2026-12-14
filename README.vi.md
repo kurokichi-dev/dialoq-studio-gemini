@@ -10,9 +10,11 @@
 
 Dialoq Studio là studio Text-to-Speech (TTS) đa giọng nói trên trình duyệt,
 được hỗ trợ bởi **Gemini 3.8 Flash TTS**. Viết đoạn hội thoại với tối đa
-**3 người nói** (mỗi lần tạo gộp dùng tối đa **2 người nói** — giới hạn của
-API Gemini), đặt giọng nói và phong cách nói cho từng người, tạo âm thanh,
-rồi nghe và tải về dưới dạng file **WAV (24 kHz, 16-bit mono)**.
+**3 người nói**, đặt giọng nói và phong cách nói cho từng người, rồi chọn
+cách tạo âm thanh gộp: **Tiết kiệm** (Efficient/Hemat, mặc định, đa giọng,
+tối đa 2 người nói, ít yêu cầu hơn) hoặc **Nhất quán** (Consistent/Konsisten,
+mỗi lượt logic trong một yêu cầu một giọng riêng, tối đa 3 người nói). Sau đó
+nghe và tải về dưới dạng file **WAV (24 kHz, 16-bit mono)**.
 
 > **v1.0.0** — một trang duy nhất, không cần tài khoản, không có máy chủ
 > riêng lưu dữ liệu. API key của bạn (Bring Your Own Key) được lưu trong
@@ -23,6 +25,13 @@ rồi nghe và tải về dưới dạng file **WAV (24 kHz, 16-bit mono)**.
 
 ## ✨ Tính năng
 
+- **Hai chế độ tạo** — **Tiết kiệm** (Efficient/Hemat, mặc định) gom các lượt
+  thành yêu cầu tự chia đoạn đa giọng cho tối đa 2 người nói và dùng ít yêu
+  cầu hơn; **Nhất quán** (Consistent/Konsisten) tạo từng lượt logic riêng với
+  chỉ người nói đó trong yêu cầu, hỗ trợ 3 người nói trong âm thanh gộp, và
+  hiển thị số lượt/yêu cầu đã lên kế hoạch trước khi tạo. Nhất quán dùng nhiều
+  hạn mức hơn và không bảo đảm giọng giống hệt nhau (xem *Chế độ tạo và hạn
+  mức Google* bên dưới)
 - **Giao diện phòng thu** — thanh dàn diễn viên, trình soạn kịch bản lớn và
   deck âm thanh; trên di động, thanh điều hướng dưới chuyển giữa
   Kịch bản | Giọng | Âm thanh (Naskah | Suara | Audio). Người dùng mới có
@@ -40,13 +49,14 @@ rồi nghe và tải về dưới dạng file **WAV (24 kHz, 16-bit mono)**.
   đa +12 dB), cắt khoảng lặng đầu/cuối một cách thận trọng, và fade 10 ms;
   các công tắc nằm trong deck âm thanh, không thêm yêu cầu API, áp dụng cho
   bản xem trước, file gộp và xuất từng lượt
-- **Tiếp tục sau khi tải lại trang** — tiến trình tự chia đoạn được giữ trong
-  IndexedDB theo từng dự án (khóa bằng dấu vân tay của kịch bản, giọng và
-  phong cách), nên kịch bản dài bị gián đoạn vẫn tiếp tục được từ phần chưa
-  xong, kể cả sau khi tải lại trang
+- **Tiếp tục sau khi tải lại trang** — tiến trình tạo ở cả hai chế độ được giữ
+  trong IndexedDB theo từng dự án (khóa bằng dấu vân tay của chế độ, kịch bản,
+  giọng và phong cách), nên kịch bản bị gián đoạn vẫn tiếp tục được từ các yêu
+  cầu chưa xong, kể cả sau khi tải lại trang, mà không tạo lại phần đã lưu
 - **3 người nói** trong một đoạn hội thoại, mỗi người có giọng nói và phong
-  cách riêng (mỗi lần tạo gộp dùng tối đa **2 người nói** — giới hạn của API
-  Gemini; các lượt liên tiếp của cùng một người nói được gộp tự động)
+  cách riêng. Âm thanh gộp hỗ trợ tối đa **2 người nói ở chế độ Tiết kiệm**
+  (giới hạn đa giọng của Gemini) và **3 người nói ở chế độ Nhất quán**; các
+  dòng liên tiếp của cùng một người nói có thể được gộp thành một lượt logic
 - **30 giọng nói có sẵn của Gemini**, được nhóm thành **Nữ (14)** và
   **Nam (16)**
 - **Vocal tags** — chèn `<chuckle>`, `<sigh>`, `<laugh>`, khoảng dừng, v.v.
@@ -61,17 +71,19 @@ rồi nghe và tải về dưới dạng file **WAV (24 kHz, 16-bit mono)**.
   file gộp, hoặc dùng **xuất từng lượt** để nhận các file đánh số
   (01.wav, 02.wav, ...) trong một ZIP — xuất từng lượt cũng dùng được với
   3 người nói
-- **Tự chia đoạn tối đa 15.000 ký tự** — kịch bản dài được chia tại lượt hoặc
-  câu thành các yêu cầu tuần tự, mỗi yêu cầu tối đa khoảng 3.500 ký tự lời
-  nói, tạo có tiến trình rồi nối thành một WAV
+- **Tự chia đoạn tối đa 15.000 ký tự** — chế độ Tiết kiệm chia kịch bản dài
+  tại lượt hoặc câu thành các yêu cầu tuần tự, mỗi yêu cầu tối đa khoảng 3.500
+  ký tự lời nói. Chế độ Nhất quán giữ từng lượt logic riêng và chỉ chia lượt
+  dài hơn khoảng 3.500 ký tự lời nói, nên số yêu cầu có thể vượt số lượt.
+  Tiến trình được hiển thị rồi các phần được nối thành một WAV
 - **Tốc độ toàn cục 0,75x–1,50x** — xử lý cục bộ giữ nguyên cao độ cho bản xem
   trước, file gộp và xuất từng lượt, không thêm yêu cầu API; mẫu giọng của
   người nói vẫn ở tốc độ bình thường
 - **Hủy & giới hạn thời gian** — mỗi phần giới hạn **120 giây** và có thể hủy
   bằng nút **Cancel** ("Batal" trong giao diện tiếng Indonesia)
 - **Giao diện tiếng Indonesia | tiếng Anh**, chuyển đổi ở thanh trên cùng
-- **132 unit test** — parser, API key, dự án, preset, lịch sử/resume, hoàn
-  thiện âm thanh, WAV, generate và server
+- **Unit test** — parser, API key, dự án, preset, lịch sử/resume, chế độ tạo,
+  hướng dẫn hạn mức (429), hoàn thiện âm thanh, WAV, generate và server
 
 ## 🚀 Cách dùng
 
@@ -91,9 +103,66 @@ rồi nghe và tải về dưới dạng file **WAV (24 kHz, 16-bit mono)**.
    trong tab **Parsed Turns**. Các vocal tags được hỗ trợ: `<short pause>`,
    `<long pause>`, `<chuckle>`, `<sigh>`, `<gasp>`, `<laugh>`, `<breath>`,
    `|mhm|`, `|yeah|`.
-5. Nhấn **Generate Audio** trong deck âm thanh → nghe trong trình phát →
-   **Download .WAV**. Công tắc tốc độ và hoàn thiện âm thanh cũng nằm trong
-   deck, và các kết quả trước vẫn có trong **Lịch sử** (Riwayat).
+5. Trong deck âm thanh, chọn **Tiết kiệm** (Efficient/Hemat) hoặc **Nhất quán**
+   (Consistent/Konsisten) và kiểm tra số lượt/yêu cầu đã lên kế hoạch, rồi
+   nhấn **Generate Audio** → nghe trong trình phát → **Download .WAV**. Công
+   tắc tốc độ và hoàn thiện âm thanh cũng nằm trong deck, và các kết quả trước
+   vẫn có trong **Lịch sử** (Riwayat).
+
+## 🎛️ Chế độ tạo và hạn mức Google
+
+**Tiết kiệm (Efficient/Hemat, mặc định).** Các lượt được gom bằng tự chia đoạn
+thành yêu cầu đa giọng tối đa khoảng 3.500 ký tự lời nói. Ở chế độ này, một lần
+tạo gộp dùng tối đa **2 người nói**, vì đó là số mà một yêu cầu đa giọng của Gemini chấp
+nhận, và chế độ này dùng ít yêu cầu nhất. Kịch bản một người nói tự động được
+gửi ở chế độ một giọng.
+
+**Nhất quán (Consistent/Konsisten).** Trong một yêu cầu đa giọng, Gemini đôi
+khi có thể tráo hoặc đổi giọng tại ranh giới người nói bên trong. Chế độ Nhất
+quán tránh đưa người nói khác vào yêu cầu: mỗi lượt logic được tạo thành một
+yêu cầu một giọng riêng, chỉ cấu hình người nói đó. Các dòng kịch bản liên
+tiếp của cùng một người nói có thể được gộp trước thành một lượt logic. Cách
+này cũng cho phép **3 người nói trong âm thanh gộp**. Lượt dài hơn khoảng
+3.500 ký tự lời nói được chia ngay trong lượt đó, nên số yêu cầu có thể cao
+hơn số lượt; deck hiển thị chính xác số lượt và yêu cầu đã lên kế hoạch trước
+khi bạn tạo.
+
+Các yêu cầu Nhất quán chạy tuần tự, với **khoảng chờ 1 giây** trước yêu cầu
+mới tiếp theo sau một yêu cầu mới thành công (phần khôi phục từ resume được bỏ
+qua). Giữa các lượt, mục tiêu là **280 ms khoảng lặng tổng tại ranh giới**: chỉ
+phần thiếu được thêm, nên khoảng lặng đã có trong âm thanh không bị nhân đôi
+hay cắt đi, và khoảng dừng vốn dài hơn được giữ nguyên. Các phần của một lượt
+dài được nối trực tiếp. Tiến trình được lưu trong IndexedDB theo từng dự án để
+tiếp tục, còn tốc độ và hoàn thiện âm thanh vẫn xử lý cục bộ, không thêm yêu
+cầu API. Chế độ Nhất quán ngăn người nói khác lọt vào yêu cầu, nhưng **không**
+bảo đảm giọng giống hệt nhau: âm sắc và ngữ điệu vẫn có thể hơi khác giữa các
+yêu cầu.
+
+**Hạn mức và lỗi 429.** Chế độ Nhất quán có thể tạo nhiều yêu cầu hơn hẳn, nên
+hạn mức có thể hết nhanh hơn nhiều. Giới hạn yêu cầu mỗi phút (RPM), yêu cầu
+mỗi ngày (RPD) và token của Google khác nhau theo dự án và gói; Dialoq không
+bịa ra giới hạn cho key của bạn. Hãy kiểm tra giới hạn của mình trong
+[Google AI Studio](https://aistudio.google.com/rate-limit?timeRange=last-28-days).
+Hướng dẫn tương tự cũng áp dụng cho chế độ Tiết kiệm. Khi gặp 429, việc tạo
+dừng sạch sẽ, **không tự động thử lại**, và hiển thị số yêu cầu (X/Y) cùng số
+lượt hoàn chỉnh đã lưu trong trình duyệt này:
+
+- **Giới hạn mỗi phút:** nếu Google cho thời gian chờ, ứng dụng hiển thị đếm
+  ngược; nếu không, hãy chờ một chút rồi tiếp tục một lần thay vì nhấn liên tục.
+- **Giới hạn token:** chờ giới hạn hồi phục, hoặc rút ngắn kịch bản (sửa kịch
+  bản sẽ bỏ các phần đã lưu). Chế độ Tiết kiệm dùng ít yêu cầu hơn nhưng số
+  token tương tự, nên chưa chắc vượt qua được giới hạn này.
+- **Giới hạn hằng ngày:** theo tài liệu của Google, giới hạn yêu cầu mỗi ngày
+  (RPD) được đặt lại lúc **nửa đêm giờ Thái Bình Dương**. Câu về việc đặt lại
+  đó dành cho yêu cầu mỗi ngày, không phải giới hạn token.
+- **Giới hạn không rõ:** Google không nói giới hạn nào đã đạt; hãy kiểm tra
+  [Google AI Studio](https://aistudio.google.com/rate-limit?timeRange=last-28-days)
+  thay vì thử lại liên tục.
+
+Nếu các phần đã lưu tạo thành một chuỗi liên tục không lỗ hổng từ đầu, bạn có
+thể tải âm thanh một phần đó với tốc độ và hoàn thiện hiện tại, rồi tiếp tục
+phần còn lại sau. Xuất từng lượt cũng dừng khi gặp 429 mà không tự động thử
+lại; các lượt đã thành công vẫn được giữ và tải về trong ZIP.
 
 ## 🎙️ Danh sách giọng nói
 
@@ -120,7 +189,7 @@ nên tạo âm thanh hoạt động ngay mà không cần deploy.
 
 ```bash
 bun run build   # build production vào dist/
-bun run test    # 132 unit test (parser, API key, dự án, preset, lịch sử/resume, hoàn thiện âm thanh, WAV, generate, server)
+bun run test    # unit test (parser, API key, dự án, preset, lịch sử/resume, chế độ tạo, hướng dẫn 429, hoàn thiện âm thanh, WAV, generate, server)
 bun run lint    # tsc --noEmit
 ```
 
@@ -145,9 +214,11 @@ binding KV / rate-limiting).
   người nói, giữ nguyên vocal tags và tạo payload `speechConfig` cho Gemini.
 - `functions/api/generate.ts` — Pages Function: kiểm tra yêu cầu (phương
   thức, origin, kích thước body, giọng nói, số ký tự) và làm sạch các lượt,
-  rồi gọi `gemini-3.8-flash-tts` (v1beta, `multiSpeakerVoiceConfig`) bằng key
-  của người dùng. Phản hồi PCM thô được đóng gói thành WAV 24 kHz 16-bit mono.
-  Key không bao giờ được lưu hay ghi log.
+  rồi gọi `gemini-3.8-flash-tts` (v1beta) bằng key của người dùng, ở cấu hình
+  một giọng hoặc đa giọng tùy theo yêu cầu. Phản hồi PCM thô được đóng gói
+  thành WAV 24 kHz 16-bit mono, và chỉ metadata 429 đã làm sạch (loại giới
+  hạn, thời gian chờ, giới hạn được báo) mới được trả về client. Key không bao
+  giờ được lưu hay ghi log.
 - `src/utils/projects.ts` — nhiều dự án cục bộ, tự động lưu, chuyển workspace
   v0.1.3, và nhập/xuất `.dialoq.json` có kiểm tra.
 - `src/utils/audioStore.ts` — lịch sử tạo âm thanh trong IndexedDB (12 mục /
@@ -157,21 +228,32 @@ binding KV / rate-limiting).
 - `src/utils/apiKeyUtils.ts` — lưu/đọc API key trong `localStorage`.
 - `src/utils/generateAudio.ts` — một yêu cầu tạo; nơi gọi áp dụng giới hạn
   120 giây cho mỗi phần và hỗ trợ hủy (AbortController).
+- `src/utils/generationMode.ts` / `src/utils/rateLimitGuidance.ts` — kế hoạch
+  yêu cầu Tiết kiệm/Nhất quán, khoảng chờ 1 giây của Nhất quán, mục tiêu 280 ms
+  khoảng lặng tổng giữa các lượt, nối âm thanh một phần và hướng dẫn 429.
 - `src/utils/chunkPlanner.ts` / `src/utils/wavAudio.ts` — tự chia đoạn tuần
-  tự, nối PCM và xử lý tốc độ WSOLA cục bộ.
+  tự, nối PCM (chỉ thêm phần khoảng lặng còn thiếu tại ranh giới) và xử lý tốc
+  độ WSOLA cục bộ.
 
 ## ⚠️ Giới hạn (v1.0.0)
 
-- Tạo âm thanh gộp hỗ trợ tối đa **2 người nói** (giới hạn của API Gemini).
-  Kịch bản chỉ có một người nói được tạo tự động ở chế độ single-voice;
-  kịch bản có 3 người nói vẫn có thể dùng xuất từng lượt (các file đánh số
-  01.wav, 02.wav, ... trong một ZIP).
-- Kịch bản giới hạn **15.000 ký tự**. Kịch bản dài dùng nhiều yêu cầu Gemini
-  tuần tự, mỗi yêu cầu tối đa khoảng 3.500 ký tự lời nói — vì vậy cũng dùng
-  nhiều hạn mức yêu cầu API hơn — và mỗi phần giới hạn **120 giây** (cho từng
-  phần, không phải toàn bộ kịch bản).
+- **Chế độ Tiết kiệm** hỗ trợ tối đa **2 người nói** trong âm thanh gộp (giới
+  hạn đa giọng của Gemini). **Chế độ Nhất quán** hỗ trợ **3 người nói** bằng
+  cách tạo từng lượt logic trong một yêu cầu một giọng, và xuất từng lượt (các
+  file đánh số 01.wav, 02.wav, ... trong một ZIP) cũng hỗ trợ 3. Chế độ Nhất
+  quán không bảo đảm giọng giống hệt nhau: âm sắc và ngữ điệu có thể hơi khác
+  giữa các yêu cầu.
+- Kịch bản giới hạn **15.000 ký tự**, và mỗi yêu cầu gồm tối đa khoảng 3.500 ký
+  tự lời nói, giới hạn **120 giây** (cho từng yêu cầu, không phải toàn bộ kịch
+  bản). Chế độ Nhất quán tạo ít nhất một yêu cầu cho mỗi lượt logic — nhiều hơn
+  khi một lượt dài bị chia — nên hãy kiểm tra số đã lên kế hoạch và giới hạn
+  RPM/RPD/token của mình trong
+  [Google AI Studio](https://aistudio.google.com/rate-limit?timeRange=last-28-days);
+  giới hạn khác nhau theo dự án và gói.
 - Model cố định là `gemini-3.8-flash-tts`; không thể chọn model khác.
 - **Không có rate limit phía máy chủ tích hợp sẵn** (xem phần Deploy ở trên).
+  Hướng dẫn 429 ở trên nói về hạn mức Google cho key của bạn, không phải giới
+  hạn của Dialoq.
 - Dự án, lịch sử, preset và dữ liệu resume chỉ nằm trong trình duyệt của bạn:
   nếu xóa dữ liệu trình duyệt (hoặc đổi trình duyệt/thiết bị), chúng sẽ mất.
   Hãy xuất các dự án quan trọng thành `.dialoq.json`.

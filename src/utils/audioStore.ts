@@ -1,4 +1,5 @@
 import { normalizeFinishing, type FinishingSettings } from './audioFinishing';
+import { isGenerationMode, type GenerationMode } from './generationMode';
 
 /**
  * Penyimpanan audio lokal di IndexedDB murni, tanpa dependency:
@@ -23,10 +24,31 @@ export interface HistoryMeta {
   finishing: FinishingSettings;
   turnCount: number;
   sizeBytes: number;
+  /**
+   * Mode generate hasil ini. Opsional dan tidak diisi mundur: entri lama
+   * tidak diklaim mode tertentu, UI menampilkannya hanya bila ada.
+   */
+  mode?: GenerationMode;
 }
 
 export const HISTORY_MAX_ENTRIES = 12;
 export const HISTORY_MAX_BYTES = 200 * 1024 * 1024;
+
+export type StoredRateLimitKind = 'minute' | 'day' | 'token' | 'unknown';
+
+/**
+ * Keadaan batas kuota terakhir yang aman disimpan supaya panduan/hitungan
+ * mundur selamat dari refresh. Bentuk struktural kecil yang disengaja tidak
+ * mengimpor tipe jaringan: hanya jenis batas, kapan boleh mencoba lagi
+ * (epoch ms), dan angka kuota bila server menyebutnya. Tidak ada API key,
+ * pesan mentah server, atau isi naskah.
+ */
+export interface StoredRateLimit {
+  kind: StoredRateLimitKind;
+  retryAt?: number;
+  retryAfterSeconds?: number;
+  quotaLimit?: number;
+}
 
 export interface ResumeRecord {
   projectId: string;
@@ -35,6 +57,14 @@ export interface ResumeRecord {
   failedIndex: number;
   completed: Array<Uint8Array | null>;
   updatedAt: number;
+  /**
+   * Mode rencana yang menghasilkan titik resume ini, supaya refresh bisa
+   * memulihkan pilihan yang sama sebelum mencocokkan fingerprint. Opsional
+   * untuk pemanggil/rekaman lama; hasil loadResume selalu terisi (rekaman
+   * lama, dari sebelum mode ada, adalah efficient).
+   */
+  mode?: GenerationMode;
+  rateLimit?: StoredRateLimit;
 }
 
 const DB_NAME = 'dialoq-studio';
@@ -147,7 +177,8 @@ function finiteNumber(value: unknown, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
-function sanitizeHistoryMeta(raw: unknown): HistoryMeta | null {
+/** Sanitasi murni satu metadata riwayat tersimpan; diekspor untuk test. */
+export function sanitizeHistoryMeta(raw: unknown): HistoryMeta | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const item = raw as Partial<HistoryMeta>;
   if (typeof item.id !== 'string' || !item.id) return null;
@@ -161,6 +192,63 @@ function sanitizeHistoryMeta(raw: unknown): HistoryMeta | null {
     finishing: normalizeFinishing(item.finishing),
     turnCount: finiteNumber(item.turnCount),
     sizeBytes: finiteNumber(item.sizeBytes),
+    ...(isGenerationMode(item.mode) ? { mode: item.mode } : {}),
+  };
+}
+
+const STORED_RATE_LIMIT_KINDS: StoredRateLimitKind[] = ['minute', 'day', 'token', 'unknown'];
+
+/**
+ * Hanya jenis batas yang dikenal yang lolos, dan hanya angka yang masuk
+ * akal yang ikut; sisanya dibuang diam-diam, bukan menggagalkan resume.
+ */
+function sanitizeStoredRateLimit(raw: unknown): StoredRateLimit | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const item = raw as Partial<StoredRateLimit>;
+  if (!item.kind || !STORED_RATE_LIMIT_KINDS.includes(item.kind)) return undefined;
+  const positive = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+  const retryAt = positive(item.retryAt);
+  const quotaLimit = positive(item.quotaLimit);
+  const retryAfterSeconds =
+    typeof item.retryAfterSeconds === 'number' &&
+    Number.isFinite(item.retryAfterSeconds) &&
+    item.retryAfterSeconds >= 0
+      ? item.retryAfterSeconds
+      : undefined;
+  return {
+    kind: item.kind,
+    ...(retryAt !== undefined ? { retryAt } : {}),
+    ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+    ...(quotaLimit !== undefined ? { quotaLimit } : {}),
+  };
+}
+
+/** Sanitasi murni satu titik resume tersimpan; diekspor untuk test. */
+export function sanitizeResumeRecord(raw: unknown): ResumeRecord | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const item = raw as Partial<ResumeRecord>;
+  if (typeof item.projectId !== 'string' || typeof item.fingerprint !== 'string') return null;
+  if (!Array.isArray(item.completed)) return null;
+  if (
+    typeof item.total !== 'number' ||
+    !Number.isFinite(item.total) ||
+    typeof item.failedIndex !== 'number' ||
+    !Number.isFinite(item.failedIndex)
+  ) {
+    return null;
+  }
+  const rateLimit = sanitizeStoredRateLimit(item.rateLimit);
+  return {
+    projectId: item.projectId,
+    fingerprint: item.fingerprint,
+    total: item.total,
+    failedIndex: item.failedIndex,
+    completed: item.completed.map((chunk) => (chunk === null ? null : toUint8Array(chunk))),
+    updatedAt: finiteNumber(item.updatedAt),
+    // Rekaman sebelum mode ada hanya bisa efficient; nilai rusak sama.
+    mode: isGenerationMode(item.mode) ? item.mode : 'efficient',
+    ...(rateLimit ? { rateLimit } : {}),
   };
 }
 
@@ -203,6 +291,7 @@ export async function addHistoryEntry(
       finishing: { ...input.finishing },
       turnCount: input.turnCount,
       sizeBytes,
+      ...(isGenerationMode(input.mode) ? { mode: input.mode } : {}),
     };
 
     const transaction = db.transaction([HISTORY_STORE, HISTORY_AUDIO_STORE], 'readwrite');
@@ -257,6 +346,7 @@ export async function saveResume(record: ResumeRecord): Promise<boolean> {
     if (!db) return false;
     const transaction = db.transaction(RESUME_STORE, 'readwrite');
     const done = transactionDone(transaction);
+    const rateLimit = sanitizeStoredRateLimit(record.rateLimit);
     transaction.objectStore(RESUME_STORE).put({
       projectId: record.projectId,
       fingerprint: record.fingerprint,
@@ -264,6 +354,8 @@ export async function saveResume(record: ResumeRecord): Promise<boolean> {
       failedIndex: record.failedIndex,
       completed: record.completed.map((chunk) => (chunk ? chunk.slice() : null)),
       updatedAt: record.updatedAt,
+      ...(isGenerationMode(record.mode) ? { mode: record.mode } : {}),
+      ...(rateLimit ? { rateLimit } : {}),
     });
     await done;
     return true;
@@ -278,26 +370,7 @@ export async function loadResume(projectId: string): Promise<ResumeRecord | null
     if (!db) return null;
     const transaction = db.transaction(RESUME_STORE, 'readonly');
     const raw = await requestResult(transaction.objectStore(RESUME_STORE).get(projectId));
-    if (typeof raw !== 'object' || raw === null) return null;
-    const item = raw as Partial<ResumeRecord>;
-    if (typeof item.projectId !== 'string' || typeof item.fingerprint !== 'string') return null;
-    if (!Array.isArray(item.completed)) return null;
-    if (
-      typeof item.total !== 'number' ||
-      !Number.isFinite(item.total) ||
-      typeof item.failedIndex !== 'number' ||
-      !Number.isFinite(item.failedIndex)
-    ) {
-      return null;
-    }
-    return {
-      projectId: item.projectId,
-      fingerprint: item.fingerprint,
-      total: item.total,
-      failedIndex: item.failedIndex,
-      completed: item.completed.map((chunk) => (chunk === null ? null : toUint8Array(chunk))),
-      updatedAt: finiteNumber(item.updatedAt),
-    };
+    return sanitizeResumeRecord(raw);
   } catch {
     return null;
   }

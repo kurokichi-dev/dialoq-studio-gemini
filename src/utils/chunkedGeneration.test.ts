@@ -65,3 +65,105 @@ test('callback yang melempar tidak menggagalkan chunk yang sudah sukses', async 
   });
   assert.deepEqual(result, [new Uint8Array([1])]);
 });
+
+test('jeda hanya di antara request baru, bukan di awal/ekor/dari resume', async () => {
+  const events: string[] = [];
+  const result = await generateChunksSequentially({
+    items: ['a', 'b', 'c', 'd'],
+    completed: [new Uint8Array([9]), null, new Uint8Array([8]), null],
+    delayMs: 1000,
+    sleep: async (ms) => {
+      events.push(`tidur:${ms}`);
+    },
+    request: async (_item, index) => {
+      events.push(`request:${index}`);
+      return new Uint8Array([index + 1]);
+    },
+  });
+  // Chunk tersimpan yang dilewati tidak menghapus jeda antar-request baru.
+  assert.deepEqual(events, ['request:1', 'tidur:1000', 'request:3']);
+  assert.deepEqual(result.map((entry) => entry[0]), [9, 2, 8, 4]);
+
+  const sleeps: number[] = [];
+  await generateChunksSequentially({
+    items: ['a', 'b'],
+    completed: [new Uint8Array([9]), null],
+    delayMs: 1000,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    request: async () => new Uint8Array([2]),
+  });
+  assert.deepEqual(sleeps, []);
+});
+
+test('tanpa delayMs tidak ada jeda, dan kegagalan menghentikan antrean', async () => {
+  const sleeps: number[] = [];
+  await generateChunksSequentially({
+    items: ['a', 'b', 'c'],
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    request: async (_item, index) => new Uint8Array([index + 1]),
+  });
+  assert.deepEqual(sleeps, []);
+
+  const events: string[] = [];
+  await assert.rejects(
+    generateChunksSequentially({
+      items: ['a', 'b', 'c'],
+      delayMs: 1000,
+      sleep: async () => {
+        events.push('tidur');
+      },
+      request: async (_item, index) => {
+        events.push(`request:${index}`);
+        if (index === 1) throw new Error('429');
+        return new Uint8Array([index + 1]);
+      },
+    }),
+    (error: unknown) => error instanceof ChunkedGenerationError && error.chunkIndex === 1
+  );
+  assert.deepEqual(events, ['request:0', 'tidur', 'request:1']);
+});
+
+test('batal di tengah jeda langsung berhenti dan hasil sukses tetap utuh', async () => {
+  const controller = new AbortController();
+  await assert.rejects(
+    generateChunksSequentially({
+      items: ['a', 'b', 'c'],
+      // Jeda sungguhan yang panjang: test hanya cepat bila batal membangunkannya.
+      delayMs: 60000,
+      signal: controller.signal,
+      request: async (_item, index) => new Uint8Array([index + 1]),
+      onChunkComplete: () => {
+        setTimeout(() => controller.abort(), 5);
+      },
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof ChunkedGenerationError);
+      assert.equal(error.chunkIndex, 1);
+      assert.deepEqual(error.completed, [new Uint8Array([1]), null, null]);
+      assert.equal((error.originalError as { name?: string }).name, 'AbortError');
+      return true;
+    }
+  );
+});
+
+test('sinyal yang sudah batal mencegah request pertama', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  let requests = 0;
+  await assert.rejects(
+    generateChunksSequentially({
+      items: ['a'],
+      signal: controller.signal,
+      request: async () => {
+        requests++;
+        return new Uint8Array([1]);
+      },
+    }),
+    (error: unknown) => error instanceof ChunkedGenerationError && error.chunkIndex === 0
+  );
+  assert.equal(requests, 0);
+});

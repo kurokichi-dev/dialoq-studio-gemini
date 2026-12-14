@@ -11,6 +11,8 @@ import {
   listHistory,
   loadResume,
   planHistoryPrune,
+  sanitizeHistoryMeta,
+  sanitizeResumeRecord,
   saveResume,
   type HistoryMeta,
 } from './audioStore';
@@ -98,4 +100,53 @@ test('audio kosong atau tunggal melewati batas ditolak sebelum IndexedDB', async
     turnCount: 1,
   };
   assert.equal(await addHistoryEntry({ ...base, audio: new Uint8Array(0) }), null);
+});
+
+test('resume lama tanpa mode adalah efficient; mode dan batas kuota selamat', () => {
+  const base = {
+    projectId: 'project-1',
+    fingerprint: 'abc',
+    total: 3,
+    failedIndex: 1,
+    completed: [new Uint8Array([1]), null, null],
+    updatedAt: 123,
+  };
+  const legacy = sanitizeResumeRecord(base);
+  assert.equal(legacy?.mode, 'efficient');
+  assert.equal(legacy?.rateLimit, undefined);
+
+  const consistent = sanitizeResumeRecord({
+    ...base,
+    mode: 'consistent',
+    rateLimit: { kind: 'minute', retryAt: 1700000000000, retryAfterSeconds: 42, quotaLimit: 10 },
+  });
+  assert.equal(consistent?.mode, 'consistent');
+  assert.deepEqual(consistent?.rateLimit, {
+    kind: 'minute',
+    retryAt: 1700000000000,
+    retryAfterSeconds: 42,
+    quotaLimit: 10,
+  });
+
+  // Nilai rusak dibuang per-field, resume-nya sendiri tidak ikut gagal.
+  const damaged = sanitizeResumeRecord({
+    ...base,
+    mode: 'turbo',
+    rateLimit: { kind: 'day', retryAt: -5, retryAfterSeconds: Number.NaN, quotaLimit: 0, apiKey: 'rahasia' },
+  });
+  assert.equal(damaged?.mode, 'efficient');
+  assert.deepEqual(damaged?.rateLimit, { kind: 'day' });
+  assert.equal(
+    sanitizeResumeRecord({ ...base, rateLimit: { kind: 'entah', retryAt: 1 } })?.rateLimit,
+    undefined
+  );
+  assert.equal(sanitizeResumeRecord({ ...base, completed: 'bukan-array' }), null);
+});
+
+test('riwayat lama tidak diklaim mode tertentu; mode sah dipertahankan', () => {
+  const legacy = sanitizeHistoryMeta({ ...meta('h1', 1, 1024) });
+  assert.ok(legacy);
+  assert.equal('mode' in legacy, false);
+  assert.equal(sanitizeHistoryMeta({ ...meta('h2', 2, 1024), mode: 'consistent' })?.mode, 'consistent');
+  assert.equal(sanitizeHistoryMeta({ ...meta('h3', 3, 1024), mode: 'turbo' })?.mode, undefined);
 });

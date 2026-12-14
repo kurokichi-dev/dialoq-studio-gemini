@@ -1,12 +1,18 @@
 import { GoogleGenAI } from '@google/genai';
 import { PREBUILT_VOICES } from '../../src/utils/transcriptParser';
 import type { Locale } from '../../src/utils/i18n';
+// Type-only: kontrak 429 yang sama persis dengan client, tanpa memuat
+// runtime generateAudio (dan kamus UI) ke fungsi edge.
+import type {
+  RateLimitInfo,
+  RateLimitKind,
+} from '../../src/utils/generateAudio';
 
 /**
  * CATATAN DEPLOY: `_worker.js` di luar repo (Direct Upload) adalah
  * reimplementasi manual file ini. Setiap perubahan perilaku di sini
  * (pengaman method/origin/content-type/body, validasi voice, pesan ID/EN,
- * sanitasi error) WAJIB di-port ke `_worker.js` saat
+ * sanitasi error, metadata aman 429 `rateLimit`) WAJIB di-port ke `_worker.js` saat
  * deploy, kalau tidak situs live dan fungsi ini akan berperilaku beda.
  */
 
@@ -334,7 +340,8 @@ export interface PlannedTtsRequest {
  *   TIDAK BOLEH dikirim lewat mode multi.
  * - 2 speaker -> mode multi seperti semula.
  * - >2 speaker -> error, tanpa panggilan API (maksimal 2 speaker per
- *   generate gabungan; 3 speaker tetap bisa lewat export per turn).
+ *   request; Mode Konsisten di client memecah naskah 3 speaker jadi
+ *   request satu speaker, jadi request seperti ini tidak sah di sini).
  */
 export function planTtsRequest(
   turns: SanitizedTurn[],
@@ -351,8 +358,8 @@ export function planTtsRequest(
       plan: null,
       error:
         locale === 'en'
-          ? `Combined generation supports at most 2 speakers. This script uses ${usedSpeakers.length} speakers — use at most 2 speakers, or use Export Per Turn for 3 speakers.`
-          : `Generate gabungan hanya mendukung maksimal 2 speaker. Naskah ini memakai ${usedSpeakers.length} speaker — pakai maksimal 2 speaker, atau gunakan Export Per Turn untuk 3 speaker.`,
+          ? `One combined request supports at most 2 speakers. This script uses ${usedSpeakers.length} speakers — choose Consistent mode, use at most 2 speakers, or use Export Per Turn.`
+          : `Satu request gabungan hanya mendukung maksimal 2 speaker. Naskah ini memakai ${usedSpeakers.length} speaker — pilih Mode Konsisten, pakai maksimal 2 speaker, atau gunakan Export Per Turn.`,
     };
   }
 
@@ -427,17 +434,422 @@ function jsonResponse(
   });
 }
 
-function isInvalidKeyError(error: unknown): boolean {
-  const errObj = error as { status?: number; message?: string };
-  const status = typeof errObj?.status === 'number' ? errObj.status : undefined;
-  const message = typeof errObj?.message === 'string' ? errObj.message : '';
+/**
+ * Bentuk error upstream yang dikumpulkan untuk klasifikasi. Isinya hanya
+ * dipakai di server — tidak ada satu pun field di sini yang diteruskan
+ * mentah ke client.
+ */
+interface UpstreamErrorShapes {
+  containers: Record<string, unknown>[];
+  details: unknown[];
+  headers: unknown[];
+  messages: string[];
+}
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Mengurai JSON yang tertanam di teks error. Ini jalur UTAMA untuk SDK
+ * yang dipakai repo ini: `ApiError` dari @google/genai hanya membawa
+ * `status` + `message`, dan message-nya adalah `JSON.stringify(body)`
+ * respons Google (header respons dibuang SDK). Varian streaming-nya
+ * berawalan `got status: RESOURCE_EXHAUSTED. {...}`, jadi JSON juga dicari
+ * dari kurung kurawal pertama sampai terakhir.
+ */
+function parseEmbeddedJson(text: string): unknown {
+  if (text.length > 256 * 1024) return undefined;
+  const trimmed = text.trim();
+  const candidates = [trimmed];
+  const first = trimmed.indexOf('{');
+  const last = trimmed.lastIndexOf('}');
+  if (first > 0 && last > first) candidates.push(trimmed.slice(first, last + 1));
+  for (const candidate of candidates) {
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (isRecord(parsed)) return parsed;
+    } catch {
+      // Bukan JSON — teksnya tetap dipakai untuk klasifikasi pola.
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Mengumpulkan bentuk error yang dikenal secara defensif dan terbatas
+ * (kedalaman + jumlah kontainer dibatasi, siklus dilewati):
+ * - ApiError SDK: `{ status, message: "<JSON body Google>" }`,
+ * - REST Google: `{ error: { code, message, status, details: [...] } }`,
+ * - varian SDK lain: `{ status, headers, error }`, `{ response: { status,
+ *   headers, data } }`, `{ body: "<JSON>" }`, dan rantai `cause`.
+ * Hanya kunci wadah yang dikenal yang ditelusuri, bukan seluruh objek.
+ */
+function collectUpstreamErrorShapes(error: unknown): UpstreamErrorShapes {
+  const shapes: UpstreamErrorShapes = {
+    containers: [],
+    details: [],
+    headers: [],
+    messages: [],
+  };
+  const visited = new Set<object>();
+
+  const visit = (value: unknown, depth: number): void => {
+    if (
+      depth > 5 ||
+      !isRecord(value) ||
+      visited.has(value) ||
+      shapes.containers.length >= 50
+    ) {
+      return;
+    }
+    visited.add(value);
+    shapes.containers.push(value);
+    if (Array.isArray(value.details)) shapes.details.push(...value.details);
+    if (value.headers !== null && value.headers !== undefined) {
+      shapes.headers.push(value.headers);
+    }
+    for (const field of ['message', 'body'] as const) {
+      const text = value[field];
+      if (typeof text === 'string' && text) {
+        // Teks hanya untuk klasifikasi pola; potong supaya pesan raksasa
+        // tidak membuat regex bekerja tanpa batas.
+        shapes.messages.push(text.slice(0, 20_000));
+        visit(parseEmbeddedJson(text), depth + 1);
+      }
+    }
+    for (const field of ['error', 'response', 'data', 'cause'] as const) {
+      const nested = value[field];
+      if (typeof nested === 'string') {
+        const parsed = parseEmbeddedJson(nested);
+        if (parsed !== undefined) visit(parsed, depth + 1);
+        else if (nested) shapes.messages.push(nested.slice(0, 20_000));
+      } else {
+        visit(nested, depth + 1);
+      }
+    }
+  };
+
+  if (typeof error === 'string') {
+    shapes.messages.push(error.slice(0, 20_000));
+    visit(parseEmbeddedJson(error), 0);
+  } else {
+    visit(error, 0);
+  }
+  return shapes;
+}
+
+function httpStatusValue(value: unknown): number | undefined {
+  const status =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && /^\d{3}$/.test(value.trim())
+        ? Number(value.trim())
+        : undefined;
+  // Kode gRPC (mis. 8 = RESOURCE_EXHAUSTED) dan status teks
+  // ("RESOURCE_EXHAUSTED") sengaja tidak lolos dari sini.
+  return status !== undefined &&
+    Number.isInteger(status) &&
+    status >= 400 &&
+    status < 600
+    ? status
+    : undefined;
+}
+
+function upstreamStatus(shapes: UpstreamErrorShapes): number | undefined {
+  for (const container of shapes.containers) {
+    for (const field of ['status', 'statusCode', 'code'] as const) {
+      const status = httpStatusValue(container[field]);
+      if (status !== undefined) return status;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Plafon detik tunggu yang masih masuk akal (7 hari). Nilai di luar ini
+ * dibuang, bukan di-clamp — menampilkan angka karangan lebih buruk
+ * daripada tidak menampilkan apa-apa. Harus sama dengan batas client di
+ * src/utils/generateAudio.ts.
+ */
+const MAX_RETRY_AFTER_SECONDS = 7 * 24 * 60 * 60;
+
+function boundedRetrySeconds(seconds: number | undefined): number | undefined {
+  if (
+    seconds === undefined ||
+    !Number.isFinite(seconds) ||
+    seconds < 0 ||
+    seconds > MAX_RETRY_AFTER_SECONDS
+  ) {
+    return undefined;
+  }
+  return Math.ceil(seconds);
+}
+
+/**
+ * Mengklasifikasikan satu teks kuota (quotaId/quotaMetric, atau pesan
+ * sebagai cadangan). Teksnya sendiri TIDAK PERNAH keluar dari server —
+ * yang keluar hanya `kind`-nya.
+ *
+ * Urutan per teks: token dulu, lalu hari, lalu menit. Jadi batas token
+ * per menit (TPM) adalah `token`, bukan `minute`: yang habis dimensinya
+ * token, dan panduan "kurangi/pecah teks" lebih tepat daripada panduan
+ * jumlah request. Akronim (RPM/RPD/TPM/TPD) hanya dihitung sebagai kata
+ * utuh sesudah pemisahan CamelCase, supaya potongan kata lain tidak ikut
+ * terbaca.
+ */
+function classifyRateLimitText(text: string): RateLimitKind {
+  const compact = text.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!compact) return 'unknown';
+  const words = new Set(
+    text
+      .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+  );
+  if (compact.includes('token') || words.has('tpm') || words.has('tpd')) {
+    return 'token';
+  }
+  if (compact.includes('perday') || words.has('daily') || words.has('rpd')) {
+    return 'day';
+  }
+  if (compact.includes('perminute') || words.has('rpm')) {
+    return 'minute';
+  }
+  return 'unknown';
+}
+
+/** quotaValue REST sering string int64 ("250"); hanya angka positif jelas yang lolos. */
+function positiveQuotaLimit(value: unknown): number | undefined {
+  const limit =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value.trim())
+        ? Number(value.trim())
+        : undefined;
+  return limit !== undefined &&
+    Number.isFinite(limit) &&
+    limit > 0 &&
+    limit <= Number.MAX_SAFE_INTEGER
+    ? limit
+    : undefined;
+}
+
+interface QuotaViolationInfo {
+  kind: RateLimitKind;
+  quotaLimit?: number;
+}
+
+function quotaViolations(details: unknown[]): QuotaViolationInfo[] {
+  const violations: QuotaViolationInfo[] = [];
+  for (const detail of details) {
+    if (!isRecord(detail)) continue;
+    // REST: violations langsung di detail QuotaFailure. Varian lain
+    // membungkusnya di quotaFailure/quota_failure.
+    for (const holder of [detail, detail.quotaFailure, detail.quota_failure]) {
+      if (!isRecord(holder) || !Array.isArray(holder.violations)) continue;
+      for (const violation of holder.violations) {
+        if (!isRecord(violation)) continue;
+        const text = [
+          violation.quotaId,
+          violation.quota_id,
+          violation.quotaMetric,
+          violation.quota_metric,
+        ]
+          .filter((part): part is string => typeof part === 'string')
+          .join(' ');
+        const quotaLimit =
+          positiveQuotaLimit(violation.quotaValue) ??
+          positiveQuotaLimit(violation.quota_value) ??
+          positiveQuotaLimit(violation.limit);
+        violations.push({
+          kind: classifyRateLimitText(text),
+          ...(quotaLimit !== undefined ? { quotaLimit } : {}),
+        });
+      }
+    }
+  }
+  return violations;
+}
+
+function integerField(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isInteger(value)) return value;
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    return Number(value.trim());
+  }
+  return undefined;
+}
+
+/**
+ * RetryInfo.retryDelay: durasi protobuf JSON ("12s", "12.500s"), angka
+ * detik polos, atau objek `{ seconds, nanos }`.
+ */
+function retryDelaySeconds(value: unknown): number | undefined {
+  if (typeof value === 'number') return boundedRetrySeconds(value);
+  if (typeof value === 'string') {
+    const match = /^\s*(\d+(?:\.\d+)?)s\s*$/.exec(value);
+    return match ? boundedRetrySeconds(Number(match[1])) : undefined;
+  }
+  if (isRecord(value)) {
+    const seconds = integerField(value.seconds);
+    if (seconds === undefined || seconds < 0) return undefined;
+    const nanos = value.nanos === undefined ? 0 : integerField(value.nanos);
+    if (nanos === undefined || nanos < 0 || nanos > 999_999_999) return undefined;
+    return boundedRetrySeconds(seconds + nanos / 1_000_000_000);
+  }
+  return undefined;
+}
+
+function retryInfoSeconds(shapes: UpstreamErrorShapes): number | undefined {
+  const holders: unknown[] = [];
+  for (const detail of shapes.details) {
+    if (isRecord(detail)) {
+      holders.push(detail, detail.retryInfo, detail.retry_info);
+    }
+  }
+  // Cadangan: retryDelay langsung di kontainer error.
+  holders.push(...shapes.containers);
+  for (const holder of holders) {
+    if (!isRecord(holder)) continue;
+    const seconds =
+      retryDelaySeconds(holder.retryDelay) ??
+      retryDelaySeconds(holder.retry_delay);
+    if (seconds !== undefined) return seconds;
+  }
+  return undefined;
+}
+
+/** Nilai Retry-After dari Headers, Map, array pasangan, atau objek polos. */
+function retryAfterHeaderValue(headers: unknown): string | number | undefined {
+  if (typeof headers !== 'object' || headers === null) return undefined;
+  const get = (headers as { get?: unknown }).get;
+  if (typeof get === 'function') {
+    try {
+      const value: unknown = get.call(headers, 'retry-after');
+      if (typeof value === 'string' || typeof value === 'number') return value;
+    } catch {
+      // Headers asing yang melempar — lanjut ke bentuk lain di bawah.
+    }
+  }
+  const entries: Array<[unknown, unknown]> =
+    headers instanceof Map
+      ? [...headers.entries()]
+      : Array.isArray(headers)
+        ? headers.filter(
+            (pair): pair is [unknown, unknown] =>
+              Array.isArray(pair) && pair.length >= 2
+          )
+        : Object.entries(headers);
+  for (const [name, rawValue] of entries) {
+    if (typeof name !== 'string' || name.toLowerCase() !== 'retry-after') continue;
+    const value = Array.isArray(rawValue) ? rawValue[0] : rawValue;
+    if (typeof value === 'string' || typeof value === 'number') return value;
+  }
+  return undefined;
+}
+
+/**
+ * Retry-After: detik (angka) atau HTTP-date IMF-fixdate
+ * ("Wed, 21 Oct 2015 07:28:00 GMT"). Tanggal yang sudah lewat berarti
+ * boleh mencoba lagi sekarang (0), bukan nilai negatif.
+ */
+function retryAfterHeaderSeconds(
+  value: string | number | undefined,
+  nowMs: number
+): number | undefined {
+  if (typeof value === 'number') return boundedRetrySeconds(value);
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  if (/^\d+(?:\.\d+)?$/.test(text)) return boundedRetrySeconds(Number(text));
+  if (!/\bGMT\b/i.test(text)) return undefined;
+  const dateMs = Date.parse(text);
+  if (!Number.isFinite(dateMs)) return undefined;
+  return dateMs <= nowMs ? 0 : boundedRetrySeconds((dateMs - nowMs) / 1000);
+}
+
+const RATE_LIMIT_KIND_PRIORITY: Record<RateLimitKind, number> = {
+  unknown: 0,
+  minute: 1,
+  token: 2,
+  day: 3,
+};
+
+function rateLimitInfoFromShapes(
+  shapes: UpstreamErrorShapes,
+  nowMs: number
+): RateLimitInfo {
+  // Bila beberapa kuota dilanggar sekaligus, yang paling lama pulih yang
+  // menentukan panduan: menunggu semenit tidak menolong bila batas harian
+  // juga habis. quotaLimit selalu dari pelanggaran yang terpilih itu.
+  const chosen = quotaViolations(shapes.details).reduce<
+    QuotaViolationInfo | undefined
+  >(
+    (best, violation) =>
+      !best ||
+      RATE_LIMIT_KIND_PRIORITY[violation.kind] >
+        RATE_LIMIT_KIND_PRIORITY[best.kind]
+        ? violation
+        : best,
+    undefined
+  );
+  const kind =
+    chosen && chosen.kind !== 'unknown'
+      ? chosen.kind
+      : classifyRateLimitText(shapes.messages.join('\n'));
+
+  // RetryInfo Google lebih spesifik daripada header generik; header hanya
+  // cadangan (SDK saat ini malah membuang header respons). Angka tunggu
+  // TIDAK pernah dikeruk dari teks pesan mentah.
+  let retryAfterSeconds = retryInfoSeconds(shapes);
+  if (retryAfterSeconds === undefined) {
+    for (const headers of shapes.headers) {
+      retryAfterSeconds = retryAfterHeaderSeconds(
+        retryAfterHeaderValue(headers),
+        nowMs
+      );
+      if (retryAfterSeconds !== undefined) break;
+    }
+  }
+
+  return {
+    kind,
+    ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+    ...(chosen?.quotaLimit !== undefined
+      ? { quotaLimit: chosen.quotaLimit }
+      : {}),
+  };
+}
+
+/**
+ * Mengekstrak metadata 429 yang aman dari error Gemini bentuk apa pun.
+ * Murni (waktu bisa disuntik untuk tes HTTP-date) dan selalu mengembalikan
+ * RateLimitInfo — `{ kind: 'unknown' }` bila tidak ada yang bisa
+ * disimpulkan. Pesan mentah, quota ID, project ID, dan key tidak pernah
+ * ikut keluar; teks mentah hanya dipakai untuk klasifikasi `kind`.
+ */
+export function extractRateLimitInfo(
+  error: unknown,
+  nowMs: number = Date.now()
+): RateLimitInfo {
+  return rateLimitInfoFromShapes(collectUpstreamErrorShapes(error), nowMs);
+}
+
+function isInvalidKeyError(
+  shapes: UpstreamErrorShapes,
+  status: number | undefined
+): boolean {
+  // 429 eksplisit adalah kuota, bukan key salah, apa pun kata di pesannya.
+  if (status === 429) return false;
   if (status === 401 || status === 403) {
     return true;
   }
 
-  return /API_KEY_INVALID|API key not valid|invalid api key|UNAUTHENTICATED|PERMISSION_DENIED/i.test(
-    message
+  return shapes.messages.some((message) =>
+    /API_KEY_INVALID|API key not valid|invalid api key|UNAUTHENTICATED|PERMISSION_DENIED/i.test(
+      message
+    )
   );
 }
 
@@ -468,7 +880,9 @@ export function findUnknownVoice(
  * dikirim ke client. Pesan asli Google TIDAK PERNAH diteruskan apa adanya —
  * pesan itu bisa berisi detail internal, potongan key, atau teks yang
  * membingungkan user. Klasifikasi key-invalid tetap ditangani terpisah
- * (isInvalidKeyError) sebelum fungsi ini dipanggil.
+ * (isInvalidKeyError) sebelum fungsi ini dipanggil. Khusus 429, hasilnya
+ * juga membawa `rateLimit` aman (lihat extractRateLimitInfo) supaya client
+ * bisa berhenti bersih dan memberi panduan tanpa melihat detail mentah.
  */
 export function sanitizeUpstreamError(
   error: unknown,
@@ -476,22 +890,33 @@ export function sanitizeUpstreamError(
 ): {
   status: number;
   message: string;
+  rateLimit?: RateLimitInfo;
 } {
+  return sanitizeUpstreamErrorShapes(collectUpstreamErrorShapes(error), locale);
+}
+
+function sanitizeUpstreamErrorShapes(
+  shapes: UpstreamErrorShapes,
+  locale: Locale
+): { status: number; message: string; rateLimit?: RateLimitInfo } {
   const messages = ERROR_MESSAGES[locale];
-  const errObj = error as { status?: number; message?: string; name?: string };
-  const rawStatus =
-    typeof errObj?.status === 'number' && errObj.status >= 400 && errObj.status < 600
-      ? errObj.status
-      : undefined;
+  const rawStatus = upstreamStatus(shapes);
   // Pesan/nama mentah hanya dipakai untuk KLASIFIKASI, tidak pernah diteruskan.
+  // Sinyal timeout dari teks hanya berlaku bila statusnya tidak jelas atau
+  // 5xx — status 4xx eksplisit (terutama 429 kuota) tidak boleh tertutup
+  // kata "timeout" yang kebetulan ada di pesan mentah.
+  const timeoutSignal =
+    shapes.containers.some(
+      (container) =>
+        container.name === 'AbortError' || container.name === 'TimeoutError'
+    ) ||
+    shapes.messages.some((message) =>
+      /timed out|timeout|DEADLINE_EXCEEDED/i.test(message)
+    );
   const looksLikeTimeout =
     rawStatus === 408 ||
     rawStatus === 504 ||
-    errObj?.name === 'AbortError' ||
-    errObj?.name === 'TimeoutError' ||
-    /timed out|timeout|DEADLINE_EXCEEDED/i.test(
-      typeof errObj?.message === 'string' ? errObj.message : ''
-    );
+    ((rawStatus === undefined || rawStatus >= 500) && timeoutSignal);
   if (looksLikeTimeout) {
     return { status: 504, message: messages.upstreamTimeout };
   }
@@ -503,7 +928,11 @@ export function sanitizeUpstreamError(
     case 404:
       return { status, message: messages.modelNotFound };
     case 429:
-      return { status, message: messages.quota };
+      return {
+        status,
+        message: messages.quota,
+        rateLimit: rateLimitInfoFromShapes(shapes, Date.now()),
+      };
     default:
       return status >= 500
         ? { status, message: messages.upstreamDown }
@@ -512,17 +941,18 @@ export function sanitizeUpstreamError(
 }
 
 /**
- * Satu pintu pemetaan error upstream -> {status, message} aman + dwibahasa:
- * key tidak valid dulu (401), sisanya sanitizeUpstreamError.
+ * Satu pintu pemetaan error upstream -> {status, message, rateLimit?} aman
+ * + dwibahasa: key tidak valid dulu (401), sisanya sanitizeUpstreamError.
  */
 export function mapUpstreamError(
   error: unknown,
   locale: Locale = 'id'
-): { status: number; message: string } {
-  if (isInvalidKeyError(error)) {
+): { status: number; message: string; rateLimit?: RateLimitInfo } {
+  const shapes = collectUpstreamErrorShapes(error);
+  if (isInvalidKeyError(shapes, upstreamStatus(shapes))) {
     return { status: 401, message: ERROR_MESSAGES[locale].invalidApiKey };
   }
-  return sanitizeUpstreamError(error, locale);
+  return sanitizeUpstreamErrorShapes(shapes, locale);
 }
 
 export function base64ToUint8Array(base64: string): Uint8Array {
@@ -736,7 +1166,19 @@ export const onRequestPost: PagesFunction = async (context) => {
       byteLength: wavBytes.length,
     });
   } catch (error: unknown) {
-    const { status, message } = mapUpstreamError(error, locale);
-    return jsonResponse({ error: message }, status);
+    const { status, message, rateLimit } = mapUpstreamError(error, locale);
+    // 429: body adalah kontrak utama (error dwibahasa + rateLimit aman);
+    // header Retry-After hanya cerminan angka yang sama bila diketahui.
+    // Tidak ada retry otomatis di server — client yang memutuskan berhenti.
+    return jsonResponse(
+      {
+        error: message,
+        ...(status === 429 && rateLimit ? { rateLimit } : {}),
+      },
+      status,
+      status === 429 && rateLimit?.retryAfterSeconds !== undefined
+        ? { 'Retry-After': String(rateLimit.retryAfterSeconds) }
+        : {}
+    );
   }
 };

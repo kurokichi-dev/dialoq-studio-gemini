@@ -20,10 +20,13 @@ import {
   type VoiceGender,
 } from '../utils/transcriptParser';
 import type { CharacterPreset } from '../utils/presets';
+import type { GenerationMode } from '../utils/generationMode';
 import { PresetDialog } from './PresetDialog';
 
 interface SpeakerSettingsPanelProps {
   speakers: SpeakerConfig[];
+  /** Batas speaker audio gabungan mengikuti mode ini (2 Hemat, 3 Konsisten). */
+  generationMode: GenerationMode;
   /** API key Gemini user — dipakai preview suara, sama seperti generate. */
   apiKey: string;
   onSpeakerVoiceChange: (speaker: SpeakerId, voice: string) => void;
@@ -117,6 +120,7 @@ function VoiceSelect({
 
 export function SpeakerSettingsPanel({
   speakers,
+  generationMode,
   apiKey,
   onSpeakerVoiceChange,
   onSpeakerStyleChange,
@@ -338,7 +342,7 @@ export function SpeakerSettingsPanel({
           </span>
         </div>
         <p className="mt-1 text-xs lg:text-[11px] text-room-400 leading-relaxed lg:leading-snug">
-          {t('castHint')}
+          {generationMode === 'consistent' ? t('castHintConsistent') : t('castHintEfficient')}
         </p>
       </div>
 

@@ -394,6 +394,9 @@ export function ProjectsDrawer({
                     {dateFormat.format(entry.createdAt)} · {formatTime(entry.durationSeconds)} ·{' '}
                     {formatSpeed(entry.speed)} · {formatSize(entry.sizeBytes)} ·{' '}
                     {t('historyTurns', { count: entry.turnCount })}
+                    {entry.mode
+                      ? ` · ${entry.mode === 'consistent' ? t('modeConsistent') : t('modeEfficient')}`
+                      : ''}
                   </p>
                   {playing?.id === entry.id && (
                     // Pemutar bawaan browser: kontrol keyboard/screen-reader utuh.

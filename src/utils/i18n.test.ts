@@ -99,3 +99,22 @@ test('sample transcript tersedia di kedua bahasa dan memakai label speaker', () 
   // Versi Inggris memakai istilah khas yang sama ("tubruk").
   assert.ok(SAMPLE_TRANSCRIPTS.en.includes('tubruk'));
 });
+
+test('label mode dan batas speaker tidak lagi mengklaim gabungan selalu 2 speaker', () => {
+  assert.equal(STRINGS.id.modeEfficient, 'Hemat');
+  assert.equal(STRINGS.id.modeConsistent, 'Konsisten');
+  assert.equal(STRINGS.en.modeEfficient, 'Efficient');
+  assert.equal(STRINGS.en.modeConsistent, 'Consistent');
+  // Konsisten tidak pernah dijanjikan identik: timbre boleh sedikit beda.
+  assert.match(STRINGS.id.modeConsistentDesc, /Timbre masih bisa sedikit beda/);
+  assert.match(STRINGS.en.modeConsistentDesc, /Timbre can still vary slightly/);
+  assert.match(STRINGS.id.castHintConsistent, /3 speaker/);
+  assert.match(STRINGS.en.castHintConsistent, /3 speakers/);
+  assert.match(STRINGS.id.threeSpeakerHint, /Mode Konsisten/);
+  assert.match(STRINGS.en.threeSpeakerHint, /Consistent mode/);
+  assert.match(STRINGS.id.errorTooManySpeakers, /Mode Hemat/);
+  // Reset tengah malam Pasifik hanya untuk RPD, bukan batas token.
+  assert.match(STRINGS.id.rateLimitDay, /RPD/);
+  assert.doesNotMatch(STRINGS.id.rateLimitToken, /Pasifik/);
+  assert.doesNotMatch(STRINGS.en.rateLimitToken, /Pacific/);
+});

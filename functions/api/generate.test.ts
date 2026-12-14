@@ -4,6 +4,7 @@ import {
   base64ToUint8Array,
   buildSpeakerVoiceConfigs,
   ensureWavBytes,
+  extractRateLimitInfo,
   getRequestLimitError,
   REQUEST_MAX_BODY_BYTES,
   REQUEST_MAX_SPOKEN_CHARS,
@@ -205,6 +206,8 @@ test('planTtsRequest rejects more than 2 distinct speakers without an API call',
   assert.equal(plan, null);
   assert.match(error ?? '', /maksimal 2 speaker/);
   assert.match(error ?? '', /3 speaker/);
+  // Bukan klaim lama "3 speaker hanya lewat export": Mode Konsisten ada.
+  assert.match(error ?? '', /Mode Konsisten/);
 });
 
 test('onRequestPost returns 400 for a three-speaker transcript without calling Gemini', async () => {
@@ -477,4 +480,304 @@ test('mapUpstreamError: 429 kuota, key salah 401, timeout 504, 404 model — ID/
   assert.match(notFound.message, /model was not found/);
   assert.equal(quotaId.message.includes(secret), false);
   assert.equal(quotaEn.message.includes(secret), false);
+});
+
+/**
+ * Bentuk 429 Google yang realistis: details QuotaFailure + RetryInfo.
+ * Nilai project/quota di sini karangan untuk tes kebocoran.
+ */
+function googleQuotaBody(quotaId: string, quotaMetric: string, quotaValue: unknown, retryDelay?: string) {
+  return {
+    error: {
+      code: 429,
+      message:
+        'You exceeded your current quota, please check your plan and billing details.',
+      status: 'RESOURCE_EXHAUSTED',
+      details: [
+        {
+          '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+          violations: [
+            {
+              quotaMetric,
+              quotaId,
+              quotaDimensions: { location: 'global', model: 'gemini-tts' },
+              quotaValue,
+            },
+          ],
+        },
+        ...(retryDelay
+          ? [
+              {
+                '@type': 'type.googleapis.com/google.rpc.RetryInfo',
+                retryDelay,
+              },
+            ]
+          : []),
+      ],
+    },
+  };
+}
+
+test('429 SDK: JSON tertanam di message ApiError -> minute + RetryInfo pecahan dibulatkan ke atas', () => {
+  // Bentuk asli @google/genai: ApiError hanya status + message JSON body,
+  // header respons dibuang SDK.
+  const sdkError = Object.assign(
+    new Error(
+      JSON.stringify(
+        googleQuotaBody(
+          'GenerateRequestsPerMinutePerProjectPerModel-FreeTier',
+          'generativelanguage.googleapis.com/generate_content_free_tier_requests',
+          '15',
+          '12.500s'
+        )
+      )
+    ),
+    { name: 'ApiError', status: 429 }
+  );
+
+  assert.deepEqual(extractRateLimitInfo(sdkError), {
+    kind: 'minute',
+    retryAfterSeconds: 13,
+    quotaLimit: 15,
+  });
+
+  const mapped = mapUpstreamError(sdkError, 'en');
+  assert.equal(mapped.status, 429);
+  assert.match(mapped.message, /usage limit was reached/);
+  assert.deepEqual(mapped.rateLimit, {
+    kind: 'minute',
+    retryAfterSeconds: 13,
+    quotaLimit: 15,
+  });
+
+  // Varian streaming SDK: awalan teks sebelum JSON yang sama.
+  const streamError = {
+    status: 429,
+    message: `got status: RESOURCE_EXHAUSTED. ${JSON.stringify(
+      googleQuotaBody(
+        'GenerateRequestsPerMinutePerProjectPerModel-FreeTier',
+        'generativelanguage.googleapis.com/generate_content_free_tier_requests',
+        '15',
+        '12s'
+      )
+    )}`,
+  };
+  assert.deepEqual(extractRateLimitInfo(streamError), {
+    kind: 'minute',
+    retryAfterSeconds: 12,
+    quotaLimit: 15,
+  });
+});
+
+test('429 REST bersarang: daily + quotaValue string, status dari error.code', () => {
+  const restError = googleQuotaBody(
+    'GenerateRequestsPerDayPerProjectPerModel-FreeTier',
+    'generativelanguage.googleapis.com/generate_content_free_tier_requests',
+    '250'
+  );
+
+  assert.deepEqual(extractRateLimitInfo(restError), {
+    kind: 'day',
+    quotaLimit: 250,
+  });
+  // Tanpa status di level atas pun harus tetap 429, bukan 500.
+  const mapped = mapUpstreamError(restError);
+  assert.equal(mapped.status, 429);
+  assert.deepEqual(mapped.rateLimit, { kind: 'day', quotaLimit: 250 });
+
+  // details bersarang di response.data juga terbaca.
+  assert.deepEqual(
+    extractRateLimitInfo({ response: { status: 429, data: restError } }),
+    { kind: 'day', quotaLimit: 250 }
+  );
+});
+
+test('429 token: token per menit (TPM) adalah kind token, bukan minute', () => {
+  const tokenError = {
+    status: 429,
+    error: {
+      code: 429,
+      message: 'Quota exceeded.',
+      status: 'RESOURCE_EXHAUSTED',
+      details: [
+        {
+          '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+          violations: [
+            {
+              quotaMetric:
+                'generativelanguage.googleapis.com/generate_content_free_tier_input_token_count',
+              quotaId: 'GenerateContentInputTokensPerModelPerMinute-FreeTier',
+              quotaValue: 1_000_000,
+            },
+          ],
+        },
+        {
+          '@type': 'type.googleapis.com/google.rpc.RetryInfo',
+          retryDelay: '30s',
+        },
+      ],
+    },
+  };
+  assert.deepEqual(extractRateLimitInfo(tokenError), {
+    kind: 'token',
+    retryAfterSeconds: 30,
+    quotaLimit: 1_000_000,
+  });
+
+  // Cadangan pola pesan saja: akronim TPM/RPD/RPM sebagai kata utuh.
+  assert.equal(
+    extractRateLimitInfo({ status: 429, message: 'TPM limit reached' }).kind,
+    'token'
+  );
+  assert.equal(
+    extractRateLimitInfo({ status: 429, message: 'RPD limit reached' }).kind,
+    'day'
+  );
+  assert.equal(
+    extractRateLimitInfo({ status: 429, message: 'too many requests per minute (RPM)' }).kind,
+    'minute'
+  );
+});
+
+test('429 beberapa pelanggaran: yang paling lama pulih menang, quotaLimit ikut yang terpilih', () => {
+  const error = {
+    status: 429,
+    details: [
+      {
+        violations: [
+          { quotaId: 'GenerateRequestsPerMinute-FreeTier', quotaValue: '15' },
+          { quotaId: 'GenerateRequestsPerDay-FreeTier', quotaValue: '250' },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(extractRateLimitInfo(error), { kind: 'day', quotaLimit: 250 });
+});
+
+test('429 header Retry-After: detik, HTTP-date, dan tanggal lewat = 0', () => {
+  const nowMs = Date.parse('Wed, 21 Oct 2015 07:28:00 GMT');
+
+  assert.deepEqual(
+    extractRateLimitInfo(
+      { status: 429, headers: new Headers({ 'Retry-After': '45' }) },
+      nowMs
+    ),
+    { kind: 'unknown', retryAfterSeconds: 45 }
+  );
+  assert.deepEqual(
+    extractRateLimitInfo(
+      { status: 429, headers: { 'retry-after': 'Wed, 21 Oct 2015 07:29:30 GMT' } },
+      nowMs
+    ),
+    { kind: 'unknown', retryAfterSeconds: 90 }
+  );
+  assert.deepEqual(
+    extractRateLimitInfo(
+      { status: 429, headers: { 'Retry-After': 'Wed, 21 Oct 2015 07:27:00 GMT' } },
+      nowMs
+    ),
+    { kind: 'unknown', retryAfterSeconds: 0 }
+  );
+  // RetryInfo Google lebih spesifik daripada header generik.
+  assert.equal(
+    extractRateLimitInfo(
+      {
+        status: 429,
+        headers: { 'Retry-After': '45' },
+        details: [{ retryDelay: '12s' }],
+      },
+      nowMs
+    ).retryAfterSeconds,
+    12
+  );
+});
+
+test('429 unknown dan angka tidak masuk akal dibuang, bukan di-clamp', () => {
+  assert.deepEqual(extractRateLimitInfo({ status: 429, message: 'RESOURCE_EXHAUSTED' }), {
+    kind: 'unknown',
+  });
+  assert.deepEqual(extractRateLimitInfo(null), { kind: 'unknown' });
+  assert.deepEqual(extractRateLimitInfo('bukan json'), { kind: 'unknown' });
+
+  // Retry >7 hari, quotaValue 0/negatif/teks: field-nya hilang.
+  assert.deepEqual(
+    extractRateLimitInfo({
+      status: 429,
+      details: [
+        {
+          violations: [
+            { quotaId: 'GenerateRequestsPerDay-FreeTier', quotaValue: '0' },
+          ],
+        },
+        { retryDelay: '999999999s' },
+      ],
+    }),
+    { kind: 'day' }
+  );
+  assert.deepEqual(
+    extractRateLimitInfo({
+      status: 429,
+      details: [
+        { violations: [{ quotaId: 'KuotaAneh', quotaValue: 'banyak', limit: -5 }] },
+        { retryDelay: '-12s' },
+      ],
+    }),
+    { kind: 'unknown' }
+  );
+  // Objek durasi protobuf {seconds, nanos} tetap terbaca.
+  assert.equal(
+    extractRateLimitInfo({
+      status: 429,
+      details: [{ retryDelay: { seconds: '12', nanos: 500_000_000 } }],
+    }).retryAfterSeconds,
+    13
+  );
+});
+
+test('429 jahat: project ID, key, quota ID, dan pesan mentah tidak pernah keluar', () => {
+  const secret = 'AIzaSyD-SECRET-KEY-LEAKED-12345';
+  const project = 'proyek-rahasia-123456';
+  const error = {
+    status: 429,
+    message:
+      `Quota exceeded for project ${project} key=${secret} ` +
+      'PERMISSION_DENIED timeout. Please retry in 32.5s.',
+    error: {
+      code: 429,
+      message: `daily quota for ${project} ${secret}`,
+      status: 'RESOURCE_EXHAUSTED',
+      details: [
+        {
+          '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+          violations: [
+            {
+              quotaMetric: `generativelanguage.googleapis.com/requests_${project}`,
+              quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier',
+              quotaDimensions: { project, apiKey: secret },
+              quotaValue: '250',
+            },
+          ],
+        },
+      ],
+    },
+  };
+
+  // 429 eksplisit tidak tertutup kata PERMISSION_DENIED/timeout di pesan,
+  // dan angka tunggu tidak dikeruk dari teks "retry in 32.5s".
+  const mapped = mapUpstreamError(error, 'en');
+  assert.equal(mapped.status, 429);
+  assert.deepEqual(mapped.rateLimit, { kind: 'day', quotaLimit: 250 });
+
+  const serialized = JSON.stringify(mapped);
+  for (const leaked of [
+    secret,
+    project,
+    'GenerateRequestsPerDay',
+    'generativelanguage',
+    'RESOURCE_EXHAUSTED',
+    'PERMISSION_DENIED',
+    '32.5',
+  ]) {
+    assert.equal(serialized.includes(leaked), false, `bocor: ${leaked}`);
+  }
 });

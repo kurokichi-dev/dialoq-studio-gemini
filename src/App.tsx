@@ -11,6 +11,8 @@ import { SpeakerSettingsPanel } from './components/SpeakerSettingsPanel';
 import { TranscriptEditor } from './components/TranscriptEditor';
 import {
   SAMPLE_TRANSCRIPTS,
+  STRINGS,
+  type Locale,
 } from './utils/i18n';
 import { LocaleProvider, useI18n } from './utils/i18nContext';
 import {
@@ -30,6 +32,7 @@ import {
   loadResume,
   saveResume,
   type ResumeRecord,
+  type StoredRateLimit,
 } from './utils/audioStore';
 import {
   defaultProjectData,
@@ -40,10 +43,20 @@ import {
   type ProjectData,
 } from './utils/projects';
 import { ChunkedGenerationError, generateChunksSequentially } from './utils/chunkedGeneration';
-import { chunkRunFingerprint, planChunkPayloads } from './utils/chunkPlanner';
-import { applySpeedToWav, concatWavBytes, normalizeSpeed } from './utils/wavAudio';
+import {
+  generationPlanFingerprintMatches,
+  joinGenerationAudio,
+  joinPartialGenerationAudio,
+  planGeneration,
+  summarizeGenerationProgress,
+  type GenerationMode,
+  type GenerationPlan,
+} from './utils/generationMode';
+import { isRateLimitBlocking, toStoredRateLimit } from './utils/rateLimitGuidance';
+import { applySpeedToWav, normalizeSpeed } from './utils/wavAudio';
 import {
   GENERATE_TIMEOUT_MS,
+  GenerateAudioError,
   requestGenerateAudio,
 } from './utils/generateAudio';
 import {
@@ -54,6 +67,7 @@ import {
   buildTtsRequestPayload,
   getTranscriptLimitError,
   parseTranscript,
+  type ParsedTurn,
   type SpeakerConfig,
   type SpeakerId,
 } from './utils/transcriptParser';
@@ -62,10 +76,48 @@ type WorkspaceTab = 'editor' | 'turns';
 type MobileView = 'script' | 'voices' | 'audio';
 
 interface GenerateResumeState {
+  mode: GenerationMode;
   fingerprint: string;
   completed: Array<Uint8Array | null>;
   failedIndex: number;
   total: number;
+  rateLimit?: StoredRateLimit;
+}
+
+interface GenerateProgressState {
+  current: number;
+  total: number;
+  /** Turn request ini (1-based) bila request hanya memuat satu turn. */
+  turnCurrent: number | null;
+  turnTotal: number;
+  partCurrent: number | null;
+  partTotal: number | null;
+}
+
+interface GenerationPlanResult {
+  plan: GenerationPlan | null;
+  error: string | null;
+}
+
+/**
+ * Payload logis + rencana request untuk satu mode. Speed, finishing, dan
+ * API key sengaja tidak ikut: ketiganya tidak mengubah audio mentah,
+ * jadi mengubahnya tidak boleh membatalkan titik resume.
+ */
+function buildGenerationPlan(
+  turns: ParsedTurn[],
+  speakers: SpeakerConfig[],
+  locale: Locale,
+  mode: GenerationMode
+): GenerationPlanResult {
+  if (turns.length === 0) return { plan: null, error: null };
+  const built = buildTtsRequestPayload({ turns, speakers, locale, mode });
+  if (!built.payload) return { plan: null, error: built.error };
+  try {
+    return { plan: planGeneration(built.payload, mode), error: null };
+  } catch {
+    return { plan: null, error: STRINGS[locale].errorInvalidInput };
+  }
 }
 
 const ONBOARDING_STORAGE_KEY = 'dialoq_onboarding_done_v1';
@@ -154,8 +206,13 @@ function AppShell() {
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [rawAudio, setRawAudio] = useState<Uint8Array | null>(null);
   const [isProcessingSpeed, setIsProcessingSpeed] = useState(false);
-  const [generateProgress, setGenerateProgress] = useState<{ current: number; total: number } | null>(null);
+  const [generateProgress, setGenerateProgress] = useState<GenerateProgressState | null>(null);
   const [resumeState, setResumeState] = useState<GenerateResumeState | null>(null);
+  // Mode adalah pilihan sesi dengan default Hemat; titik resume proyek
+  // memulihkan modenya sendiri sesudah refresh/ganti proyek (lihat efek
+  // IndexedDB di bawah), jadi tidak ada preferensi tersimpan yang bisa
+  // bertabrakan dengan resume.
+  const [generationMode, setGenerationMode] = useState<GenerationMode>('efficient');
   const [completedFingerprint, setCompletedFingerprint] = useState<string | null>(null);
   const [lastTurnCount, setLastTurnCount] = useState<number | null>(null);
   const [drawerTab, setDrawerTab] = useState<ProjectsDrawerTab | null>(null);
@@ -171,10 +228,10 @@ function AppShell() {
       !onboardingAlreadyDone()
   );
   const audioUrlRef = useRef<string | null>(null);
-  const cancelRequestedRef = useRef(false);
 
-  // AbortController + timer untuk request generate yang sedang berjalan —
-  // tombol Batal dan timeout 120 detik sama-sama meng-abort fetch ini.
+  // AbortController satu run generate + timer request yang sedang jalan.
+  // Tombol Batal meng-abort run (request aktif maupun jeda antar-request
+  // ikut berhenti); timeout 120 detik hanya meng-abort request-nya sendiri.
   const generateAbortRef = useRef<AbortController | null>(null);
   const generateTimeoutRef = useRef<number | null>(null);
   const abortReasonRef = useRef<'user' | 'timeout' | null>(null);
@@ -213,50 +270,72 @@ function AppShell() {
     [parsedTurns]
   );
 
-  const generationPlan = useMemo(() => {
-    if (parsedTurns.length === 0) return null;
-    const built = buildTtsRequestPayload({ turns: parsedTurns, speakers, locale });
-    if (!built.payload) return { payloads: [], fingerprint: '', error: built.error };
-    const payloads = planChunkPayloads(built.payload);
-    return { payloads, fingerprint: chunkRunFingerprint(payloads), error: null };
-  }, [parsedTurns, speakers, locale]);
+  const generationPlanResult = useMemo(
+    () => buildGenerationPlan(parsedTurns, speakers, locale, generationMode),
+    [parsedTurns, speakers, locale, generationMode]
+  );
+  const generationPlan = generationPlanResult.plan;
 
   // Titik lanjut proyek aktif dimuat dari IndexedDB tiap proyek dibuka,
-  // jadi chunk yang selesai tahan refresh maupun ganti proyek.
+  // jadi bagian yang selesai tahan refresh maupun ganti proyek. Mode
+  // rekaman dipulihkan lebih dulu (dalam render yang sama) supaya resume
+  // Konsisten tidak pernah dinilai — apalagi dihapus — memakai rencana
+  // Hemat bawaan.
   useEffect(() => {
     let cancelled = false;
     setPersistedResume(null);
     void loadResume(activeProject.id).then((record) => {
-      if (!cancelled) setPersistedResume(record);
+      if (cancelled) return;
+      if (record) setGenerationMode(record.mode ?? 'efficient');
+      setPersistedResume(record);
     });
     return () => { cancelled = true; };
   }, [activeProject.id]);
 
-  // Resume hanya sah untuk naskah/voice/style yang persis sama. Record
-  // yang fingerprint-nya tidak lagi cocok (naskah diedit, voice diganti),
-  // kosong, atau sudah lengkap tidak ditawarkan dan dibersihkan.
+  // Rencana dalam mode milik resume itu sendiri, bukan mode yang sedang
+  // dipilih: beralih mode untuk melihat perkiraan lain tidak menghapus
+  // bagian tersimpan, dan beralih kembali menawarkannya lagi.
+  const resumeMode = persistedResume?.mode ?? resumeState?.mode ?? generationMode;
+  const resumePlanResult = useMemo(
+    () => buildGenerationPlan(parsedTurns, speakers, locale, resumeMode),
+    [parsedTurns, speakers, locale, resumeMode]
+  );
+
+  // Resume hanya sah untuk naskah/voice/style yang persis sama (fingerprint
+  // lama mode Hemat tetap diterima). Record yang tidak lagi cocok, sudah
+  // lengkap, atau kosong tanpa keadaan 429 tidak ditawarkan dan
+  // dibersihkan; record 429 tanpa bagian selesai dipertahankan supaya
+  // panduannya selamat dari refresh.
   useEffect(() => {
     if (isGenerating) return;
-    const fingerprint = generationPlan?.fingerprint ?? '';
+    const plan = resumePlanResult.plan;
     if (persistedResume && persistedResume.projectId === activeProject.id) {
       const done = persistedResume.completed.filter(Boolean).length;
       if (
-        fingerprint &&
-        persistedResume.fingerprint === fingerprint &&
-        done > 0 &&
+        plan &&
+        generationPlanFingerprintMatches(plan, persistedResume.fingerprint) &&
+        persistedResume.total === plan.requestCount &&
+        persistedResume.completed.length === persistedResume.total &&
+        (done > 0 || persistedResume.rateLimit) &&
         done < persistedResume.total
       ) {
         setResumeState((prev) =>
           prev?.completed === persistedResume.completed
             ? prev
             : {
-                fingerprint,
+                mode: plan.mode,
+                // Fingerprint kanonik mulai sekarang, termasuk untuk
+                // rekaman lama yang baru saja dicocokkan bentuk lamanya.
+                fingerprint: plan.fingerprint,
                 completed: persistedResume.completed,
                 failedIndex: Math.min(
                   Math.max(persistedResume.failedIndex, 0),
                   persistedResume.total - 1
                 ),
                 total: persistedResume.total,
+                ...(persistedResume.rateLimit
+                  ? { rateLimit: persistedResume.rateLimit }
+                  : {}),
               }
         );
       } else {
@@ -266,13 +345,18 @@ function AppShell() {
       }
       return;
     }
-    if (resumeState && resumeState.fingerprint !== fingerprint) {
-      // Termasuk record tanpa chunk selesai (batal/gagal di bagian 1)
+    if (
+      resumeState &&
+      (!plan ||
+        !generationPlanFingerprintMatches(plan, resumeState.fingerprint) ||
+        resumeState.total !== plan.requestCount)
+    ) {
+      // Termasuk record tanpa bagian selesai (batal/gagal di request 1)
       // yang sengaja tidak dipegang sebagai persistedResume.
       void deleteResume(activeProject.id);
       setResumeState(null);
     }
-  }, [persistedResume, generationPlan, isGenerating, activeProject.id, resumeState]);
+  }, [persistedResume, resumePlanResult, isGenerating, activeProject.id, resumeState]);
 
   // Pipeline audio lokal: mentah -> speed -> finishing, untuk preview,
   // download, riwayat, dan export per turn. Speed (WSOLA) mengubah peak
@@ -427,6 +511,9 @@ function AppShell() {
     setLastTurnCount(null);
     setResumeState(null);
     setPersistedResume(null);
+    // Proyek tujuan mulai dari Hemat; resume-nya (bila ada) memulihkan
+    // modenya sendiri saat dimuat.
+    setGenerationMode('efficient');
     setActiveTab('editor');
   };
 
@@ -533,18 +620,34 @@ function AppShell() {
       setErrorMessage(limitError);
       return;
     }
-    if (!generationPlan || generationPlan.error || generationPlan.payloads.length === 0) {
-      setErrorMessage(generationPlan?.error ?? t('errorInvalidInput'));
+    const plan = generationPlan;
+    if (!plan || plan.requestCount === 0) {
+      setErrorMessage(generationPlanResult.error ?? t('errorInvalidInput'));
+      return;
+    }
+    // Selama waktu tunggu yang diberikan Google belum lewat, jangan mulai
+    // apa pun di mode ini — termasuk Generate dari nol, yang akan menimpa
+    // bagian tersimpan. Panduannya sudah tampil di deck.
+    if (
+      resumeState?.rateLimit &&
+      resumeState.mode === plan.mode &&
+      resumeState.fingerprint === plan.fingerprint &&
+      isRateLimitBlocking(resumeState.rateLimit, Date.now())
+    ) {
       return;
     }
 
-    const { payloads, fingerprint } = generationPlan;
-    const completed = resume && resumeState?.fingerprint === fingerprint
-      ? resumeState.completed
-      : undefined;
+    const { fingerprint } = plan;
+    const completed =
+      resume &&
+      resumeState?.mode === plan.mode &&
+      resumeState.fingerprint === fingerprint
+        ? resumeState.completed
+        : undefined;
     // Proyek dan pengaturan dikunci saat mulai: riwayat dan resume harus
     // menunjuk proyek yang benar-benar digenerate.
     const project = activeProject;
+    const turnOrder = [...new Set(plan.requests.flatMap((request) => request.turnIndices))];
     setNoticeMessage(null);
     if (!resume) {
       // Generate dari nol menimpa titik lanjut lama.
@@ -552,55 +655,84 @@ function AppShell() {
       setPersistedResume(null);
       void deleteResume(project.id);
     }
-    cancelRequestedRef.current = false;
+    const runController = new AbortController();
+    generateAbortRef.current = runController;
+    abortReasonRef.current = null;
     setIsGenerating(true);
 
     try {
       const parts = await generateChunksSequentially({
-        items: payloads,
+        items: plan.requests,
         completed,
-        onProgress: (current, total) => setGenerateProgress({ current, total }),
-        // Tiap chunk sukses langsung disimpan: refresh di tengah generate
-        // tidak membuang bagian yang sudah dibayar API.
+        // Hemat tanpa jeda seperti semula; Konsisten berjeda antar-request
+        // baru. Sinyal run yang sama menjaga jeda maupun request, jadi
+        // Batal di tengah jeda tetap langsung berhenti dan menyimpan hasil.
+        delayMs: plan.requestDelayMs,
+        signal: runController.signal,
+        onProgress: (current, total) => {
+          const request = plan.requests[current - 1];
+          setGenerateProgress({
+            current,
+            total,
+            turnCurrent:
+              request && request.turnIndex !== null
+                ? turnOrder.indexOf(request.turnIndex) + 1
+                : null,
+            turnTotal: plan.turnCount,
+            partCurrent: request && request.partIndex !== null ? request.partIndex + 1 : null,
+            partTotal: request?.partCount ?? null,
+          });
+        },
+        // Tiap request sukses langsung disimpan: refresh di tengah generate
+        // tidak membuang bagian yang sudah dibayar API. Keadaan 429 lama
+        // tidak ikut — request baru yang sukses berarti batasnya sudah lewat.
         onChunkComplete: (index, completedChunks) => {
           const next = completedChunks.findIndex((chunk) => !chunk);
           void saveResume({
             projectId: project.id,
             fingerprint,
-            total: payloads.length,
+            total: plan.requestCount,
             failedIndex: next === -1 ? index : next,
             completed: completedChunks,
             updatedAt: Date.now(),
+            mode: plan.mode,
           });
         },
-        request: async (payload) => {
-          if (cancelRequestedRef.current) {
+        request: async (requestPlan) => {
+          if (runController.signal.aborted) {
             throw new DOMException('The operation was aborted.', 'AbortError');
           }
+          // Controller sendiri per request: timeout 120 detik hanya untuk
+          // request ini, bukan total naskah, sementara Batal pada run
+          // diteruskan ke fetch yang sedang jalan.
           const controller = new AbortController();
-          generateAbortRef.current = controller;
-          abortReasonRef.current = null;
-          // Timeout 120 detik untuk chunk ini saja, bukan total naskah.
+          const onRunAbort = () => controller.abort(runController.signal.reason);
+          runController.signal.addEventListener('abort', onRunAbort, { once: true });
           generateTimeoutRef.current = window.setTimeout(() => {
             abortReasonRef.current = 'timeout';
             controller.abort();
           }, GENERATE_TIMEOUT_MS);
           try {
-            const result = await requestGenerateAudio(payload, trimmedKey, controller.signal, locale);
+            const result = await requestGenerateAudio(
+              requestPlan.payload,
+              trimmedKey,
+              controller.signal,
+              locale
+            );
             return base64ToUint8Array(result.audioBase64);
           } finally {
+            runController.signal.removeEventListener('abort', onRunAbort);
             if (generateTimeoutRef.current !== null) {
               window.clearTimeout(generateTimeoutRef.current);
               generateTimeoutRef.current = null;
             }
-            if (generateAbortRef.current === controller) generateAbortRef.current = null;
           }
         },
       });
 
       let joined: Uint8Array;
       try {
-        joined = concatWavBytes(parts);
+        joined = joinGenerationAudio(plan, parts);
       } catch {
         setResumeState(null);
         setPersistedResume(null);
@@ -610,7 +742,7 @@ function AppShell() {
       }
       setRawAudio(joined);
       setCompletedFingerprint(fingerprint);
-      setLastTurnCount(parsedTurns.length);
+      setLastTurnCount(plan.turnCount);
       setResumeState(null);
       setPersistedResume(null);
       void deleteResume(project.id);
@@ -625,7 +757,8 @@ function AppShell() {
           durationSeconds: wavDurationSeconds(processed),
           speed,
           finishing: { ...finishing },
-          turnCount: parsedTurns.length,
+          turnCount: plan.turnCount,
+          mode: plan.mode,
           audio: processed,
         });
         if (entry) setHistoryVersion((version) => version + 1);
@@ -636,33 +769,49 @@ function AppShell() {
       if (window.innerWidth < 1024) setMobileView('audio');
     } catch (err: unknown) {
       if (err instanceof ChunkedGenerationError) {
+        const original = err.originalError;
+        // 429 bukan error generik: keadaan batasnya yang aman disimpan
+        // bersama resume, dan deck menampilkannya sebagai panduan (yang
+        // tersimpan, sebabnya, hitungan mundur bila Google memberinya).
+        // Tidak ada retry otomatis di mana pun pada jalur ini.
+        const rateLimit =
+          original instanceof GenerateAudioError && original.status === 429
+            ? toStoredRateLimit(original.rateLimit ?? { kind: 'unknown' }, Date.now())
+            : undefined;
         // Gagal maupun batal oleh pengguna: bagian yang selesai disimpan
         // dan tetap bisa dilanjutkan (atau dibuang lewat tombol di deck).
         const record: ResumeRecord = {
           projectId: project.id,
           fingerprint,
-          total: payloads.length,
+          total: plan.requestCount,
           failedIndex: err.chunkIndex,
           completed: err.completed,
           updatedAt: Date.now(),
+          mode: plan.mode,
+          ...(rateLimit ? { rateLimit } : {}),
         };
         void saveResume(record);
-        setPersistedResume(
-          err.completed.some(Boolean) ? record : null
-        );
+        setPersistedResume(err.completed.some(Boolean) || rateLimit ? record : null);
         setResumeState({
+          mode: plan.mode,
           fingerprint,
           completed: err.completed,
           failedIndex: err.chunkIndex,
-          total: payloads.length,
+          total: plan.requestCount,
+          ...(rateLimit ? { rateLimit } : {}),
         });
-        const original = err.originalError;
-        if (original instanceof DOMException && original.name === 'AbortError') {
+        if (rateLimit) {
+          setErrorMessage(null);
+        } else if (
+          typeof original === 'object' &&
+          original !== null &&
+          (original as { name?: unknown }).name === 'AbortError'
+        ) {
           setErrorMessage(abortReasonRef.current === 'timeout' ? t('errorTimeout') : t('errorCancelled'));
         } else {
           setErrorMessage(t('errorChunkFailed', {
             current: err.chunkIndex + 1,
-            total: payloads.length,
+            total: plan.requestCount,
             message: original instanceof Error ? original.message : t('errorConnection'),
           }));
         }
@@ -670,6 +819,7 @@ function AppShell() {
         setErrorMessage(err instanceof Error ? err.message : t('errorConnection'));
       }
     } finally {
+      if (generateAbortRef.current === runController) generateAbortRef.current = null;
       setGenerateProgress(null);
       setIsGenerating(false);
     }
@@ -679,23 +829,74 @@ function AppShell() {
   const handleResumeGenerate = () => void runGenerateAudio(true);
 
   const handleCancelGenerate = () => {
-    cancelRequestedRef.current = true;
     abortReasonRef.current = 'user';
+    // Meng-abort run menghentikan request aktif maupun jeda antar-request.
     generateAbortRef.current?.abort();
+  };
+
+  const handleGenerationModeChange = (mode: GenerationMode) => {
+    if (isGenerating) return;
+    setGenerationMode(mode);
+    setErrorMessage(null);
+  };
+
+  // Resume yang berlaku untuk rencana yang sedang ditampilkan. Resume di
+  // mode lain tetap tersimpan, hanya tidak ditawarkan di sini.
+  const activeResume =
+    resumeState &&
+    generationPlan &&
+    resumeState.mode === generationPlan.mode &&
+    resumeState.fingerprint === generationPlan.fingerprint
+      ? resumeState
+      : null;
+
+  const rateLimitInfo = useMemo(() => {
+    if (!activeResume?.rateLimit || !generationPlan || isGenerating) return null;
+    const summary = summarizeGenerationProgress(generationPlan, activeResume.completed);
+    return {
+      rateLimit: activeResume.rateLimit,
+      mode: generationPlan.mode,
+      completedRequests: summary.completedRequests,
+      totalRequests: summary.totalRequests,
+      completedTurns: summary.completedTurns,
+      totalTurns: summary.totalTurns,
+      hasPartial: summary.contiguousRequests > 0,
+    };
+  }, [activeResume, generationPlan, isGenerating]);
+
+  // Audio sebagian dari bagian tersimpan saja: awalan berurutan tanpa
+  // lubang, diproses speed + finishing saat ini, tanpa request API.
+  const handleDownloadPartial = () => {
+    if (!generationPlan || !activeResume) return;
+    try {
+      const partial = joinPartialGenerationAudio(generationPlan, activeResume.completed);
+      if (!partial) return;
+      const bytes = applyFinishingToWav(applySpeedToWav(partial.audio, speed), finishing);
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'audio/wav' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'dialoq-tts-partial.wav';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setErrorMessage(t('errorAudioProcess'));
+    }
   };
 
   const canGenerate =
     parsedTurns.length > 0 && !getTranscriptLimitError(transcript, locale);
 
-  // Status tiap bagian auto-chunking untuk track di deck — status nyata
-  // dari progres/resume, bukan waveform karangan.
+  // Status tiap request rencana untuk track di deck — status nyata dari
+  // progres/resume, bukan waveform karangan.
   const chunkSegments = useMemo<Array<'done' | 'active' | 'failed' | 'pending'>>(() => {
-    if (resumeState && !isGenerating) {
-      return Array.from({ length: resumeState.total }, (_, i) =>
-        resumeState.completed[i] ? 'done' : i === resumeState.failedIndex ? 'failed' : 'pending'
+    if (activeResume && !isGenerating) {
+      return Array.from({ length: activeResume.total }, (_, i) =>
+        activeResume.completed[i] ? 'done' : i === activeResume.failedIndex ? 'failed' : 'pending'
       );
     }
-    const total = generateProgress?.total ?? generationPlan?.payloads.length ?? 0;
+    const total = generateProgress?.total ?? generationPlan?.requestCount ?? 0;
     if (isGenerating && generateProgress) {
       return Array.from({ length: total }, (_, i) =>
         i < generateProgress.current - 1 ? 'done' : i === generateProgress.current - 1 ? 'active' : 'pending'
@@ -703,7 +904,7 @@ function AppShell() {
     }
     const finished = completedFingerprint !== null && completedFingerprint === generationPlan?.fingerprint;
     return Array.from({ length: total }, () => (finished ? 'done' as const : 'pending' as const));
-  }, [resumeState, isGenerating, generateProgress, generationPlan, completedFingerprint]);
+  }, [activeResume, isGenerating, generateProgress, generationPlan, completedFingerprint]);
 
   const mobileNav: Array<{ view: MobileView; label: string; Icon: typeof FileText }> = [
     { view: 'script', label: t('scriptTab'), Icon: FileText },
@@ -781,6 +982,7 @@ function AppShell() {
           >
             <SpeakerSettingsPanel
               speakers={speakers}
+              generationMode={generationMode}
               apiKey={apiKey}
               onSpeakerVoiceChange={handleSpeakerVoiceChange}
               onSpeakerStyleChange={handleSpeakerStyleChange}
@@ -919,7 +1121,7 @@ function AppShell() {
             onSpeedChange={(value) => setSpeed(normalizeSpeed(value))}
             isProcessingSpeed={isProcessingSpeed}
             generateProgress={generateProgress}
-            resumeInfo={resumeState ? { current: resumeState.failedIndex + 1, total: resumeState.total } : null}
+            resumeInfo={activeResume ? { current: activeResume.failedIndex + 1, total: activeResume.total } : null}
             chunkSegments={chunkSegments}
             onGenerate={handleGenerateAudio}
             onResume={handleResumeGenerate}
@@ -929,6 +1131,20 @@ function AppShell() {
             onDiscardResume={handleDiscardResume}
             onOpenHistory={() => setDrawerTab('history')}
             noticeMessage={noticeMessage}
+            generationMode={generationMode}
+            onGenerationModeChange={handleGenerationModeChange}
+            planInfo={
+              generationPlan
+                ? { turnCount: generationPlan.turnCount, requestCount: generationPlan.requestCount }
+                : null
+            }
+            rateLimitInfo={rateLimitInfo}
+            otherResumeMode={
+              resumeState && !activeResume && resumeState.mode !== generationMode
+                ? resumeState.mode
+                : null
+            }
+            onDownloadPartial={handleDownloadPartial}
           />
         </div>
       </main>
