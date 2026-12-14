@@ -299,12 +299,12 @@ test('buildTtsRequestPayload builds a merged single-speaker payload (mode diputu
 });
 
 test('getTranscriptLimitError allows exactly the limit and flags anything above', () => {
-  assert.equal(TRANSCRIPT_MAX_CHARS, 5000);
-  assert.equal(getTranscriptLimitError('x'.repeat(5000)), null);
-  const over = getTranscriptLimitError('x'.repeat(5001));
+  assert.equal(TRANSCRIPT_MAX_CHARS, 15000);
+  assert.equal(getTranscriptLimitError('x'.repeat(15000)), null);
+  const over = getTranscriptLimitError('x'.repeat(15001));
   assert.ok(over);
-  assert.match(over, /5\.000/);
-  assert.match(over, /5\.001/);
+  assert.match(over, /15\.000/);
+  assert.match(over, /15\.001/);
 });
 
 test('buildTtsRequestPayload returns validation error when turns are empty', () => {

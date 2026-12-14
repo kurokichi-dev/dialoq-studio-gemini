@@ -4,6 +4,8 @@ import {
   base64ToUint8Array,
   buildSpeakerVoiceConfigs,
   ensureWavBytes,
+  getRequestLimitError,
+  REQUEST_MAX_SPOKEN_CHARS,
   findUnknownVoice,
   mergeConsecutiveSameSpeakerTurns,
   onRequestPost,
@@ -289,4 +291,10 @@ test('ensureWavBytes preserves existing RIFF WAVE header and wraps raw PCM clean
   const encoded = uint8ArrayToBase64(wrapped.bytes);
   const decoded = base64ToUint8Array(encoded);
   assert.deepEqual(decoded, wrapped.bytes);
+});
+
+test('batas request server menerima chunk client dan menolak request raksasa', () => {
+  assert.equal(REQUEST_MAX_SPOKEN_CHARS, 4000);
+  assert.equal(getRequestLimitError([{ text: 'x'.repeat(3500) }]), null);
+  assert.match(getRequestLimitError([{ text: 'x'.repeat(4001) }]) ?? '', /4000/);
 });

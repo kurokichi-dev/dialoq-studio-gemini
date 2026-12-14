@@ -33,11 +33,14 @@ rồi nghe và tải về dưới dạng file **WAV (24 kHz, 16-bit mono)**.
 - **Tự động lưu** — kịch bản và cài đặt người nói được lưu tự động trong
   trình duyệt, an toàn khi vô tình tải lại trang
 - **Trình phát + Tải .WAV** — nghe âm thanh đã tạo rồi tải về
-- **Hủy & giới hạn thời gian** — yêu cầu tạo âm thanh giới hạn trong
-  **120 giây** và có thể hủy bằng nút **Cancel** ("Batal" trong giao diện)
-- **Giới hạn kịch bản 5.000 ký tự** — tạo âm thanh vượt giới hạn sẽ bị từ
-  chối kèm thông báo rõ ràng (văn bản không bao giờ bị cắt lặng lẽ)
-- **50 unit test** — parser, API key, workspace, WAV, generate và server
+- **Tự chia đoạn tối đa 15.000 ký tự** — kịch bản dài được chia tại lượt hoặc
+  câu, tạo tuần tự có tiến trình rồi nối thành một WAV; có thể tiếp tục các
+  phần đã xong sau lỗi
+- **Tốc độ toàn cục 0,75x–1,5x** — xử lý cục bộ giữ nguyên cao độ cho bản xem
+  trước, file gộp và xuất từng lượt, không thêm yêu cầu API
+- **Hủy & giới hạn thời gian** — mỗi phần giới hạn **120 giây** và có thể hủy
+  bằng nút **Cancel** ("Batal" trong giao diện)
+- **87 unit test** — parser, API key, workspace, WAV, generate và server
 
 ## 🚀 Cách dùng
 
@@ -82,7 +85,7 @@ nên tạo âm thanh hoạt động ngay mà không cần deploy.
 
 ```bash
 bun run build   # build production vào dist/
-bun test        # 50 unit test (parser, API key, workspace, WAV, generate, server)
+bun test        # 87 unit test (parser, API key, workspace, WAV, generate, server)
 bun run lint    # tsc --noEmit
 ```
 
@@ -104,17 +107,19 @@ bun run lint    # tsc --noEmit
   16-bit mono.
 - `src/utils/workspaceStorage.ts` — tự động lưu kịch bản + cài đặt người nói.
 - `src/utils/apiKeyUtils.ts` — lưu/đọc API key trong `localStorage`.
-- `src/utils/generateAudio.ts` — yêu cầu tạo âm thanh với giới hạn 120 giây
-  và hỗ trợ hủy (AbortController).
+- `src/utils/generateAudio.ts` — một yêu cầu tạo; nơi gọi áp dụng giới hạn
+  120 giây cho mỗi phần và hỗ trợ hủy (AbortController).
+- `src/utils/chunkPlanner.ts` / `src/utils/wavAudio.ts` — tự chia đoạn tuần
+  tự, nối PCM và xử lý tốc độ WSOLA cục bộ.
 
-## ⚠️ Giới hạn (Beta v0.1.2)
+## ⚠️ Giới hạn (Beta)
 
 - Âm thanh có thể tải xuống dưới dạng một file duy nhất cho toàn bộ đoạn hội thoại, hoặc từng lượt dưới dạng các file được đánh số (01.wav, 02.wav, ...) đóng gói trong một file ZIP.
 - Mỗi lần tạo hỗ trợ tối đa **2 người nói** (giới hạn của API Gemini).
   Kịch bản chỉ có một người nói được tạo tự động ở chế độ single-voice;
   kịch bản có 3 người nói phải chia thành hai lần tạo.
-- Kịch bản giới hạn **5.000 ký tự**; yêu cầu tạo âm thanh giới hạn
-  **120 giây**.
+- Kịch bản giới hạn **15.000 ký tự**. Kịch bản dài dùng nhiều yêu cầu tuần
+  tự, mỗi phần giới hạn **120 giây**.
 - Model được cố định là `gemini-3.8-flash-tts`; chưa thể chọn model khác.
 - Endpoint `/api/generate` không có rate limit; đừng deploy công khai mà
   không có biện pháp bảo vệ bổ sung nếu key được dùng chung.

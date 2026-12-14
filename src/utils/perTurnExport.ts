@@ -1,5 +1,4 @@
 import { zipSync } from 'fflate';
-import { base64ToUint8Array } from './audioUtils';
 import { formatMessage, STRINGS, type Locale } from './i18n';
 import type {
   ParsedTurn,
@@ -99,7 +98,7 @@ export function buildSingleTurnPayload(params: {
 
 export interface PerTurnZipFile {
   fileName: string;
-  audioBase64: string;
+  audioBytes: Uint8Array;
 }
 
 /**
@@ -110,7 +109,7 @@ export interface PerTurnZipFile {
 export function buildPerTurnZip(files: PerTurnZipFile[]): Blob {
   const entries: Record<string, Uint8Array> = {};
   for (const file of files) {
-    entries[file.fileName] = base64ToUint8Array(file.audioBase64);
+    entries[file.fileName] = file.audioBytes;
   }
   const zipped = zipSync(entries, { level: 0 });
   return new Blob([zipped], { type: 'application/zip' });

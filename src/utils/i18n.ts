@@ -201,6 +201,13 @@ Mendukung baris baru maupun inline dalam satu paragraf, serta vocal tags seperti
   pauseAudio: 'Pause audio',
   downloadWav: 'Download .WAV',
   previewSectionAria: 'Preview dan Export Audio',
+  speedLabel: 'Speed Global',
+  speedHint:
+    'Pitch tetap normal. Berlaku untuk preview, download gabungan, dan export per turn; contoh suara speaker tetap normal.',
+  speedProcessing: 'Memproses speed secara lokal…',
+  generateProgress: 'Bagian {current} dari {total}',
+  resumeGenerate: 'Lanjutkan Bagian {current} dari {total}',
+  resumeHint: 'Bagian yang sudah selesai disimpan di memori dan tidak akan dibuat ulang.',
 
   // Export per turn
   perTurnExportTitle: 'Export Per Turn',
@@ -214,11 +221,12 @@ Mendukung baris baru maupun inline dalam satu paragraf, serta vocal tags seperti
   perTurnExportAllFailed: 'Semua turn gagal dibuat. Turn gagal: {failed}.',
   perTurnExportCancelled: 'Export per turn dibatalkan.',
   perTurnExportCancelAria: 'Batalkan export per turn',
+  perTurnExportChunkProgress: 'Turn {current} dari {total} · bagian {chunk} dari {chunks}...',
 
   // Error / status (App + utils)
   errorNoApiKey: 'Masukkan Gemini API key Anda di bilah atas terlebih dahulu.',
   errorTimeout:
-    'Waktu pembuatan audio habis (120 detik). Coba lagi dengan naskah yang lebih pendek.',
+    'Satu bagian melewati batas waktu 120 detik. Bagian yang sudah selesai dapat dilanjutkan.',
   errorCancelled: 'Pembuatan audio dibatalkan.',
   errorConnection: 'Koneksi ke server gagal saat membuat audio.',
   errorInvalidInput: 'Input transcript belum valid.',
@@ -230,6 +238,8 @@ Mendukung baris baru maupun inline dalam satu paragraf, serta vocal tags seperti
   errorMissingVoice: 'Pilih voice untuk {speaker} terlebih dahulu.',
   errorTooManySpeakers:
     'Satu generate hanya mendukung maksimal 2 speaker. Naskah ini memakai {count} speaker — pakai maksimal 2 speaker dalam satu generate, atau bagi naskah menjadi dua generate.',
+  errorChunkFailed: 'Bagian {current} dari {total} gagal: {message}',
+  errorAudioProcess: 'Audio tidak dapat disambung atau diproses dengan aman. Coba generate ulang.',
 };
 
 // Tanpa `as const`: nilai melebar ke `string` supaya kamus `en` bisa memakai
@@ -357,6 +367,13 @@ Supports new lines or inline text in one paragraph, plus vocal tags like <short 
   pauseAudio: 'Pause audio',
   downloadWav: 'Download .WAV',
   previewSectionAria: 'Audio Preview & Export',
+  speedLabel: 'Global Speed',
+  speedHint:
+    'Pitch stays normal. Applies to the preview, combined download, and per-turn export; speaker voice samples stay normal.',
+  speedProcessing: 'Processing speed locally…',
+  generateProgress: 'Part {current} of {total}',
+  resumeGenerate: 'Resume Part {current} of {total}',
+  resumeHint: 'Completed parts are kept in memory and will not be generated again.',
 
   // Export per turn
   perTurnExportTitle: 'Export Per Turn',
@@ -370,11 +387,12 @@ Supports new lines or inline text in one paragraph, plus vocal tags like <short 
   perTurnExportAllFailed: 'All turns failed to generate. Failed turns: {failed}.',
   perTurnExportCancelled: 'Per-turn export cancelled.',
   perTurnExportCancelAria: 'Cancel per-turn export',
+  perTurnExportChunkProgress: 'Turn {current} of {total} · part {chunk} of {chunks}...',
 
   // Error / status (App + utils)
   errorNoApiKey: 'Enter your Gemini API key in the top bar first.',
   errorTimeout:
-    'Audio generation timed out (120 seconds). Try again with a shorter transcript.',
+    'One part exceeded the 120-second limit. Completed parts can be resumed.',
   errorCancelled: 'Audio generation cancelled.',
   errorConnection: 'Failed to connect to the server while generating audio.',
   errorInvalidInput: 'Transcript input is not valid yet.',
@@ -386,6 +404,8 @@ Supports new lines or inline text in one paragraph, plus vocal tags like <short 
   errorMissingVoice: 'Choose a voice for {speaker} first.',
   errorTooManySpeakers:
     'One generate supports at most 2 speakers. This transcript uses {count} speakers — use at most 2 speakers in one generate, or split the transcript into two generates.',
+  errorChunkFailed: 'Part {current} of {total} failed: {message}',
+  errorAudioProcess: 'The audio could not be joined or processed safely. Try generating it again.',
 };
 
 export const STRINGS: Record<Locale, Messages> = {

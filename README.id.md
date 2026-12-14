@@ -32,11 +32,14 @@ unduh hasilnya sebagai file **WAV (24 kHz, 16-bit mono)**.
 - **Autosave** — naskah dan pengaturan speaker tersimpan otomatis di
   browser, aman dari refresh halaman yang tidak sengaja
 - **Player + Download .WAV** — dengarkan audio hasil generate, lalu unduh
-- **Batal & timeout** — request generate dibatasi **120 detik** dan bisa
+- **Auto-chunking sampai 15.000 karakter** — naskah panjang dipecah di batas
+  turn atau kalimat, dibuat berurutan dengan progres, lalu disambung menjadi
+  satu WAV; bagian selesai dapat dilanjutkan setelah kegagalan
+- **Speed global 0,75x–1,5x** — proses lokal dengan pitch tetap normal untuk
+  preview, download gabungan, dan export per turn, tanpa request API tambahan
+- **Batal & timeout** — tiap bagian dibatasi **120 detik** dan generate bisa
   dibatalkan lewat tombol **Batal**
-- **Batas naskah 5.000 karakter** — generate di atas batas ditolak dengan
-  pesan yang jelas (teks tidak pernah dipotong diam-diam)
-- **50 unit test** — parser, API key, workspace, WAV, generate, dan server
+- **87 unit test** — parser, API key, workspace, WAV, generate, dan server
 
 ## 🚀 Cara pakai
 
@@ -81,7 +84,7 @@ jadi generate langsung jalan tanpa deploy.
 
 ```bash
 bun run build   # production build ke dist/
-bun test        # 50 unit test (parser, API key, workspace, WAV, generate, server)
+bun test        # 87 unit test (parser, API key, workspace, WAV, generate, server)
 bun run lint    # tsc --noEmit
 ```
 
@@ -103,16 +106,19 @@ bun run lint    # tsc --noEmit
   16-bit mono.
 - `src/utils/workspaceStorage.ts` — autosave naskah + pengaturan speaker.
 - `src/utils/apiKeyUtils.ts` — menyimpan/membaca API key di `localStorage`.
-- `src/utils/generateAudio.ts` — request generate dengan timeout 120 detik
-  dan dukungan pembatalan (AbortController).
+- `src/utils/generateAudio.ts` — satu request generate; pemanggil menerapkan
+  timeout 120 detik per bagian dan pembatalan (AbortController).
+- `src/utils/chunkPlanner.ts` / `src/utils/wavAudio.ts` — auto-chunking
+  berurutan, penyambungan PCM, dan speed WSOLA lokal.
 
-## ⚠️ Batasan (Beta v0.1.2)
+## ⚠️ Batasan (Beta)
 
 - Audio bisa diunduh sebagai satu file gabungan untuk seluruh dialog, atau per turn sebagai file bernomor (01.wav, 02.wav, ...) yang dibungkus satu ZIP.
 - Satu generate mendukung maksimal **2 speaker** (batas API Gemini).
   Naskah satu speaker di-generate otomatis dalam mode single-voice; naskah
   3 speaker harus dibagi menjadi dua generate.
-- Naskah dibatasi **5.000 karakter**; request generate dibatasi **120 detik**.
+- Naskah dibatasi **15.000 karakter**. Naskah panjang memakai beberapa
+  request berurutan, dan tiap bagian dibatasi **120 detik**.
 - Model di-hardcode ke `gemini-3.8-flash-tts`; belum bisa memilih model lain.
 - Endpoint `/api/generate` tanpa rate limit; jangan deploy publik tanpa
   proteksi tambahan kalau key-nya key bersama.

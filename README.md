@@ -31,11 +31,14 @@ the result as a **WAV file (24 kHz, 16-bit mono)**.
 - **Autosave** — the script and speaker settings are saved automatically in
   the browser, safe from accidental page refreshes
 - **Player + Download .WAV** — listen to the generated audio, then download it
-- **Cancel & timeout** — generate requests are limited to **120 seconds** and
+- **Auto-chunking up to 15,000 characters** — long scripts are split at turn
+  or sentence boundaries, generated sequentially with progress, and joined
+  into one WAV; completed parts can be resumed after a failure
+- **Global speed 0.75x–1.5x** — local pitch-preserving processing for the
+  preview, combined download, and per-turn export, with no extra API request
+- **Cancel & timeout** — each part is limited to **120 seconds** and generation
   can be cancelled with the **Cancel** button ("Batal" in the UI)
-- **5,000-character script limit** — generating above the limit is rejected
-  with a clear message (text is never silently trimmed)
-- **50 unit tests** — parser, API key, workspace, WAV, generate, and server
+- **87 unit tests** — parser, API key, workspace, WAV, generate, and server
 
 ## 🚀 How to use
 
@@ -80,7 +83,7 @@ Function, so generating works right away without deploying.
 
 ```bash
 bun run build   # production build to dist/
-bun test        # 50 unit tests (parser, API key, workspace, WAV, generate, server)
+bun test        # 87 unit tests (parser, API key, workspace, WAV, generate, server)
 bun run lint    # tsc --noEmit
 ```
 
@@ -102,17 +105,19 @@ bun run lint    # tsc --noEmit
   16-bit mono WAV.
 - `src/utils/workspaceStorage.ts` — autosaves the script + speaker settings.
 - `src/utils/apiKeyUtils.ts` — saves/reads the API key in `localStorage`.
-- `src/utils/generateAudio.ts` — generate request with a 120-second timeout
-  and cancellation support (AbortController).
+- `src/utils/generateAudio.ts` — one generate request; callers apply a
+  120-second timeout per part and cancellation (AbortController).
+- `src/utils/chunkPlanner.ts` / `src/utils/wavAudio.ts` — sequential
+  auto-chunking, PCM joining, and local WSOLA speed processing.
 
-## ⚠️ Limitations (Beta v0.1.2)
+## ⚠️ Limitations (Beta)
 
 - Audio can be downloaded as one combined file for the whole dialogue, or per turn as numbered files (01.wav, 02.wav, ...) bundled in one ZIP.
 - One generate supports at most **2 speakers** (a Gemini API limit). A
   script with only one speaker is generated in single-voice mode
   automatically; a script with 3 speakers must be split into two generates.
-- Scripts are limited to **5,000 characters**; generate requests are limited
-  to **120 seconds**.
+- Scripts are limited to **15,000 characters**. Long scripts use several
+  sequential requests, and each part is limited to **120 seconds**.
 - The model is hardcoded to `gemini-3.8-flash-tts`; no other model can be
   selected yet.
 - The `/api/generate` endpoint has no rate limit; don't deploy it publicly
