@@ -18,6 +18,8 @@ export interface StoredWorkspace {
   speaker1Style: string;
   speaker2Style: string;
   speaker3Style: string;
+  /** Speed global; opsional agar workspace lama tetap dapat dibaca. */
+  speed?: number;
 }
 
 type WorkspaceStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -35,7 +37,7 @@ export function loadStoredWorkspace(
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredWorkspace>;
     if (typeof parsed !== 'object' || parsed === null) return null;
-    return {
+    const workspace: StoredWorkspace = {
       transcript: typeof parsed.transcript === 'string' ? parsed.transcript : '',
       speaker1Voice:
         typeof parsed.speaker1Voice === 'string' ? parsed.speaker1Voice : '',
@@ -50,6 +52,10 @@ export function loadStoredWorkspace(
       speaker3Style:
         typeof parsed.speaker3Style === 'string' ? parsed.speaker3Style : '',
     };
+    if (typeof parsed.speed === 'number' && Number.isFinite(parsed.speed)) {
+      workspace.speed = parsed.speed;
+    }
+    return workspace;
   } catch {
     // JSON rusak / storage tidak bisa dibaca: mulai dari kondisi awal.
     return null;

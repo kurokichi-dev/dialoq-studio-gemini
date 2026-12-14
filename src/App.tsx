@@ -16,7 +16,10 @@ import {
   loadStoredApiKey,
   saveStoredApiKey,
 } from './utils/apiKeyUtils';
-import { base64ToAudioBlob } from './utils/audioUtils';
+import { base64ToUint8Array } from './utils/audioUtils';
+import { ChunkedGenerationError, generateChunksSequentially } from './utils/chunkedGeneration';
+import { chunkRunFingerprint, planChunkPayloads } from './utils/chunkPlanner';
+import { applySpeedToWav, concatWavBytes, normalizeSpeed } from './utils/wavAudio';
 import {
   GENERATE_TIMEOUT_MS,
   requestGenerateAudio,
@@ -45,6 +48,13 @@ import {
 } from './utils/workspaceStorage';
 
 type WorkspaceTab = 'editor' | 'turns';
+
+interface GenerateResumeState {
+  fingerprint: string;
+  completed: Array<Uint8Array | null>;
+  failedIndex: number;
+  total: number;
+}
 
 function AppShell() {
   const { t, locale } = useI18n();
@@ -98,7 +108,14 @@ function AppShell() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [rawAudio, setRawAudio] = useState<Uint8Array | null>(null);
+  const [speed, setSpeed] = useState(() => normalizeSpeed(storedWorkspace?.speed));
+  const [isProcessingSpeed, setIsProcessingSpeed] = useState(false);
+  const [generateProgress, setGenerateProgress] = useState<{ current: number; total: number } | null>(null);
+  const [resumeState, setResumeState] = useState<GenerateResumeState | null>(null);
   const [lastTurnCount, setLastTurnCount] = useState<number | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const cancelRequestedRef = useRef(false);
 
   // AbortController + timer untuk request generate yang sedang berjalan —
   // tombol Batal dan timeout 120 detik sama-sama meng-abort fetch ini.
@@ -134,10 +151,11 @@ function AppShell() {
         speaker1Style: bySpeaker.get('Speaker 1')?.defaultStyle ?? '',
         speaker2Style: bySpeaker.get('Speaker 2')?.defaultStyle ?? '',
         speaker3Style: bySpeaker.get('Speaker 3')?.defaultStyle ?? '',
+        speed,
       });
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [transcript, speakers]);
+  }, [transcript, speakers, speed]);
 
   const parsedTurns = useMemo(
     () => parseTranscript(transcript, customStyles),
@@ -151,14 +169,50 @@ function AppShell() {
     [parsedTurns]
   );
 
-  // Clean up object URLs to prevent memory leaks
+  const generationPlan = useMemo(() => {
+    if (parsedTurns.length === 0) return null;
+    const built = buildTtsRequestPayload({ turns: parsedTurns, speakers, locale });
+    if (!built.payload) return { payloads: [], fingerprint: '', error: built.error };
+    const payloads = planChunkPayloads(built.payload);
+    return { payloads, fingerprint: chunkRunFingerprint(payloads), error: null };
+  }, [parsedTurns, speakers, locale]);
+
+  // Resume hanya sah untuk naskah/voice/style yang persis sama.
   useEffect(() => {
-    return () => {
-      if (audioUrl) {
-        URL.revokeObjectURL(audioUrl);
+    if (resumeState && resumeState.fingerprint !== generationPlan?.fingerprint) {
+      setResumeState(null);
+    }
+  }, [generationPlan, resumeState]);
+
+  // Speed diproses dari audio mentah di memori; mengubah slider tidak
+  // pernah memanggil Gemini lagi. Debounce singkat agar drag tetap ringan.
+  useEffect(() => {
+    if (!rawAudio) {
+      setAudioUrl(null);
+      setIsProcessingSpeed(false);
+      return;
+    }
+    setIsProcessingSpeed(speed !== 1);
+    const timer = window.setTimeout(() => {
+      try {
+        const bytes = applySpeedToWav(rawAudio, speed);
+        const nextUrl = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'audio/wav' }));
+        const oldUrl = audioUrlRef.current;
+        audioUrlRef.current = nextUrl;
+        setAudioUrl(nextUrl);
+        if (oldUrl) window.setTimeout(() => URL.revokeObjectURL(oldUrl), 0);
+      } catch {
+        setErrorMessage(t('errorAudioProcess'));
+      } finally {
+        setIsProcessingSpeed(false);
       }
-    };
-  }, [audioUrl]);
+    }, speed === 1 ? 0 : 200);
+    return () => window.clearTimeout(timer);
+  }, [rawAudio, speed, t]);
+
+  useEffect(() => () => {
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+  }, []);
 
   const insertAtCursor = (snippet: string) => {
     setActiveTab('editor');
@@ -263,88 +317,108 @@ function AppShell() {
     setErrorMessage(null);
   };
 
-  const handleGenerateAudio = async () => {
+  const runGenerateAudio = async (resume: boolean) => {
     setErrorMessage(null);
-
     const trimmedKey = apiKey.trim();
     if (!trimmedKey) {
       setErrorMessage(t('errorNoApiKey'));
       return;
     }
-
-    // Batas naskah: tolak dengan pesan jelas, jangan diam-diam memotong.
     const limitError = getTranscriptLimitError(transcript, locale);
     if (limitError) {
       setErrorMessage(limitError);
       return;
     }
-
-    const { payload, error } = buildTtsRequestPayload({
-      turns: parsedTurns,
-      speakers,
-      locale,
-    });
-
-    if (error || !payload) {
-      setErrorMessage(error ?? t('errorInvalidInput'));
+    if (!generationPlan || generationPlan.error || generationPlan.payloads.length === 0) {
+      setErrorMessage(generationPlan?.error ?? t('errorInvalidInput'));
       return;
     }
 
-    const controller = new AbortController();
-    generateAbortRef.current = controller;
-    abortReasonRef.current = null;
-    generateTimeoutRef.current = window.setTimeout(() => {
-      abortReasonRef.current = 'timeout';
-      controller.abort();
-    }, GENERATE_TIMEOUT_MS);
-
+    const { payloads, fingerprint } = generationPlan;
+    const completed = resume && resumeState?.fingerprint === fingerprint
+      ? resumeState.completed
+      : undefined;
+    cancelRequestedRef.current = false;
     setIsGenerating(true);
 
     try {
-      const result = await requestGenerateAudio(payload, trimmedKey, controller.signal, locale);
-
-      const blob = base64ToAudioBlob(result.audioBase64, result.mimeType);
-      const nextUrl = URL.createObjectURL(blob);
-
-      setAudioUrl((prevUrl) => {
-        if (prevUrl) URL.revokeObjectURL(prevUrl);
-        return nextUrl;
+      const parts = await generateChunksSequentially({
+        items: payloads,
+        completed,
+        onProgress: (current, total) => setGenerateProgress({ current, total }),
+        request: async (payload) => {
+          if (cancelRequestedRef.current) {
+            throw new DOMException('The operation was aborted.', 'AbortError');
+          }
+          const controller = new AbortController();
+          generateAbortRef.current = controller;
+          abortReasonRef.current = null;
+          // Timeout 120 detik untuk chunk ini saja, bukan total naskah.
+          generateTimeoutRef.current = window.setTimeout(() => {
+            abortReasonRef.current = 'timeout';
+            controller.abort();
+          }, GENERATE_TIMEOUT_MS);
+          try {
+            const result = await requestGenerateAudio(payload, trimmedKey, controller.signal, locale);
+            return base64ToUint8Array(result.audioBase64);
+          } finally {
+            if (generateTimeoutRef.current !== null) {
+              window.clearTimeout(generateTimeoutRef.current);
+              generateTimeoutRef.current = null;
+            }
+            if (generateAbortRef.current === controller) generateAbortRef.current = null;
+          }
+        },
       });
-      setLastTurnCount(result.turnCount);
-      // Di layar kecil, hasil audio ada di bawah lipatan — gulir halus
-      // ke panel preview supaya user langsung melihatnya.
+
+      let joined: Uint8Array;
+      try {
+        joined = concatWavBytes(parts);
+      } catch {
+        setResumeState(null);
+        setErrorMessage(t('errorAudioProcess'));
+        return;
+      }
+      setRawAudio(joined);
+      setLastTurnCount(parsedTurns.length);
+      setResumeState(null);
       if (window.innerWidth < 1024) {
         requestAnimationFrame(() => {
           previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
       }
     } catch (err: unknown) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        setErrorMessage(
-          abortReasonRef.current === 'timeout'
-            ? t('errorTimeout')
-            : t('errorCancelled')
-        );
+      if (err instanceof ChunkedGenerationError) {
+        setResumeState({
+          fingerprint,
+          completed: err.completed,
+          failedIndex: err.chunkIndex,
+          total: payloads.length,
+        });
+        const original = err.originalError;
+        if (original instanceof DOMException && original.name === 'AbortError') {
+          setErrorMessage(abortReasonRef.current === 'timeout' ? t('errorTimeout') : t('errorCancelled'));
+        } else {
+          setErrorMessage(t('errorChunkFailed', {
+            current: err.chunkIndex + 1,
+            total: payloads.length,
+            message: original instanceof Error ? original.message : t('errorConnection'),
+          }));
+        }
       } else {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : t('errorConnection');
-        setErrorMessage(msg);
+        setErrorMessage(err instanceof Error ? err.message : t('errorConnection'));
       }
     } finally {
-      if (generateTimeoutRef.current !== null) {
-        window.clearTimeout(generateTimeoutRef.current);
-        generateTimeoutRef.current = null;
-      }
-      if (generateAbortRef.current === controller) {
-        generateAbortRef.current = null;
-      }
+      setGenerateProgress(null);
       setIsGenerating(false);
     }
   };
 
+  const handleGenerateAudio = () => void runGenerateAudio(false);
+  const handleResumeGenerate = () => void runGenerateAudio(true);
+
   const handleCancelGenerate = () => {
+    cancelRequestedRef.current = true;
     abortReasonRef.current = 'user';
     generateAbortRef.current?.abort();
   };
@@ -504,7 +578,13 @@ function AppShell() {
                 turns={parsedTurns}
                 speakers={speakers}
                 apiKey={apiKey}
+                speed={speed}
+                onSpeedChange={(value) => setSpeed(normalizeSpeed(value))}
+                isProcessingSpeed={isProcessingSpeed}
+                generateProgress={generateProgress}
+                resumeInfo={resumeState ? { current: resumeState.failedIndex + 1, total: resumeState.total } : null}
                 onGenerate={handleGenerateAudio}
+                onResume={handleResumeGenerate}
                 onCancel={handleCancelGenerate}
               />
             </div>

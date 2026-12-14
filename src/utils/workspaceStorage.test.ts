@@ -54,3 +54,11 @@ test('clear removes the stored workspace', () => {
   clearStoredWorkspace(storage);
   assert.equal(loadStoredWorkspace(storage), null);
 });
+
+test('speed ikut tersimpan dan workspace lama tanpa speed tetap terbaca', () => {
+  const storage = createMemoryStorage();
+  saveStoredWorkspace({ ...SAMPLE, speed: 1.25 }, storage);
+  assert.equal(loadStoredWorkspace(storage)?.speed, 1.25);
+  saveStoredWorkspace(SAMPLE, storage);
+  assert.equal(loadStoredWorkspace(storage)?.speed, undefined);
+});

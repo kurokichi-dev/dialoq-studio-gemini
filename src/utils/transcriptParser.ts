@@ -101,7 +101,7 @@ export const DEFAULT_SPEAKER_CONFIGS: SpeakerConfig[] = [
 ];
 
 /** Batas panjang naskah (karakter). Generate ditolak di atas batas ini. */
-export const TRANSCRIPT_MAX_CHARS = 5000;
+export const TRANSCRIPT_MAX_CHARS = 15000;
 
 /** Pesan error bila naskah melewati batas, atau null bila masih dalam batas. */
 export function getTranscriptLimitError(

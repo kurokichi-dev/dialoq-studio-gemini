@@ -109,11 +109,9 @@ test('nama file ZIP export per turn jelas', () => {
 });
 
 test('buildPerTurnZip: ZIP berisi file bernomor dengan isi audio utuh (round-trip)', async () => {
-  const helloBase64 = Buffer.from('hello-audio-1').toString('base64');
-  const worldBase64 = Buffer.from('world-audio-2').toString('base64');
   const blob = buildPerTurnZip([
-    { fileName: '01.wav', audioBase64: helloBase64 },
-    { fileName: '02.wav', audioBase64: worldBase64 },
+    { fileName: '01.wav', audioBytes: Buffer.from('hello-audio-1') },
+    { fileName: '02.wav', audioBytes: Buffer.from('world-audio-2') },
   ]);
   assert.equal(blob.type, 'application/zip');
   assert.ok(blob.size > 0);

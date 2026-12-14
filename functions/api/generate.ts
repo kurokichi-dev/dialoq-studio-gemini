@@ -31,6 +31,16 @@ export type PagesFunction<
 
 type SpeakerId = 'Speaker 1' | 'Speaker 2' | 'Speaker 3';
 
+/** Client mengirim chunk <=3.500 karakter; server memberi sedikit ruang overhead. */
+export const REQUEST_MAX_SPOKEN_CHARS = 4000;
+
+export function getRequestLimitError(turns: Array<{ text: string }>): string | null {
+  const count = turns.reduce((sum, turn) => sum + turn.text.length, 0) + Math.max(0, turns.length - 1);
+  return count > REQUEST_MAX_SPOKEN_CHARS
+    ? `Satu request melebihi batas ${REQUEST_MAX_SPOKEN_CHARS} karakter teks ucapan. Pecah naskah menjadi bagian yang lebih kecil.`
+    : null;
+}
+
 const SPEAKER_DEFAULT_VOICES: Record<SpeakerId, string> = {
   'Speaker 1': 'Puck',
   'Speaker 2': 'Leda',
@@ -171,8 +181,7 @@ export interface PlannedTtsRequest {
  *   TIDAK BOLEH dikirim lewat mode multi.
  * - 2 speaker -> mode multi seperti semula.
  * - >2 speaker -> error, tanpa panggilan API (maksimal 2 speaker per
- *   generate; pengguna bisa memakai 2 dari 3 slot speaker, atau membagi
- *   naskah menjadi dua generate).
+ *   generate gabungan; 3 speaker tetap bisa lewat export per turn).
  */
 export function planTtsRequest(
   turns: SanitizedTurn[],
@@ -186,7 +195,7 @@ export function planTtsRequest(
   if (usedSpeakers.length > 2) {
     return {
       plan: null,
-      error: `Satu generate hanya mendukung maksimal 2 speaker. Naskah ini memakai ${usedSpeakers.length} speaker — pakai maksimal 2 speaker dalam satu generate, atau bagi naskah menjadi dua generate.`,
+      error: `Generate gabungan hanya mendukung maksimal 2 speaker. Naskah ini memakai ${usedSpeakers.length} speaker — pakai maksimal 2 speaker, atau gunakan Export Per Turn untuk 3 speaker.`,
     };
   }
 
@@ -485,6 +494,11 @@ export const onRequestPost: PagesFunction = async (context) => {
         { error: 'Tidak ada turn valid setelah validasi teks dan metadata speaker.' },
         400
       );
+    }
+
+    const requestLimitError = getRequestLimitError(sanitizedTurns);
+    if (requestLimitError) {
+      return jsonResponse({ error: requestLimitError }, 400);
     }
 
     // Tentukan mode single/multi + validasi voice SEBELUM memanggil Gemini.
