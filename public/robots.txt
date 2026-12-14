@@ -1,0 +1,7 @@
+# Crawling is allowed everywhere on purpose: preview deployments send
+# "X-Robots-Tag: noindex" (see functions/_middleware.ts), and crawlers
+# can only read that header if they are allowed to fetch the page.
+User-agent: *
+Allow: /
+
+Sitemap: https://dialoq-studio.pages.dev/sitemap.xml

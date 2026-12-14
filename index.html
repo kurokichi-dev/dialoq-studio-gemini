@@ -1,24 +1,77 @@
 <!doctype html>
-<html lang="id" class="dark">
+<html lang="en" class="dark" style="background-color: #130d21">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Dialoq Studio — Multi-Speaker TTS Generator</title>
+    <title>Dialoq Studio — Gemini Multi-Speaker Text-to-Speech</title>
     <meta
       name="description"
-      content="Multi-speaker Text-to-Speech studio powered by Gemini 3.8 Flash TTS with smart transcript parsing, vocal tags, per-turn style direction, and WAV export."
+      content="Free, open-source Gemini 3.8 Flash TTS studio for dialogue scripts with up to 3 speakers and 30 voices. Export WAV audio with your own API key — no account."
     />
-    <meta property="og:title" content="Dialoq Studio — Multi-Speaker TTS Generator" />
+    <link rel="canonical" href="https://dialoq-studio.pages.dev/" />
+    <!--
+      No robots meta tag on purpose: indexing is decided per hostname by
+      functions/_middleware.ts (production indexable, previews noindex),
+      and a static tag here would contradict one of the two.
+      No hreflang either: English and Indonesian share this one URL, the
+      language is switched in the app, so there are no alternate URLs.
+    -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Dialoq Studio" />
+    <meta property="og:url" content="https://dialoq-studio.pages.dev/" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="Dialoq Studio — Gemini Multi-Speaker Text-to-Speech" />
     <meta
       property="og:description"
-      content="Multi-speaker Text-to-Speech studio powered by Gemini 3.8 Flash TTS with smart transcript parsing, vocal tags, per-turn style direction, and WAV export."
+      content="Free, open-source Gemini 3.8 Flash TTS studio for dialogue scripts with up to 3 speakers and 30 voices. Export WAV audio with your own API key — no account."
     />
-    <meta property="og:type" content="website" />
-    <meta property="og:image" content="/logo.webp" />
+    <meta property="og:image" content="https://dialoq-studio.pages.dev/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Dialoq Studio — a multi-speaker text-to-speech studio for Gemini 3.8 Flash"
+    />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content="/logo.webp" />
-    <meta name="theme-color" content="#0B0F17" />
-    <link rel="icon" type="image/png" href="/favicon.png" />
+    <meta name="twitter:title" content="Dialoq Studio — Gemini Multi-Speaker Text-to-Speech" />
+    <meta
+      name="twitter:description"
+      content="Free, open-source Gemini 3.8 Flash TTS studio for dialogue scripts with up to 3 speakers and 30 voices. Export WAV audio with your own API key — no account."
+    />
+    <meta name="twitter:image" content="https://dialoq-studio.pages.dev/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Dialoq Studio — a multi-speaker text-to-speech studio for Gemini 3.8 Flash"
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Dialoq Studio",
+        "url": "https://dialoq-studio.pages.dev/",
+        "description": "Free, open-source multi-speaker text-to-speech studio for Gemini 3.8 Flash TTS. Bring your own Gemini API key: generation runs on your own Google quota, and no Dialoq Studio account is needed.",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires JavaScript and a modern web browser",
+        "inLanguage": ["en", "id"],
+        "isAccessibleForFree": true,
+        "image": "https://dialoq-studio.pages.dev/og-image.png",
+        "sameAs": ["https://github.com/kurokichi-dev/dialoq-studio-gemini-tts"],
+        "featureList": [
+          "Dialogue scripts up to 15,000 characters",
+          "Up to 3 speaker slots and 30 prebuilt voices",
+          "Efficient mode for combined dialogue with up to 2 speakers",
+          "Consistent mode for up to 3 speakers",
+          "WAV export and per-turn audio ZIP export",
+          "English and Indonesian interface",
+          "Bring your own Gemini API key, no account"
+        ]
+      }
+    </script>
+    <meta name="theme-color" content="#130D21" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/favicon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -26,9 +79,79 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
+    <style>
+      /* Pre-JavaScript fallback only; React replaces #root on mount.
+         The app shell locks body scrolling, so this box scrolls itself. */
+      .app-fallback {
+        box-sizing: border-box;
+        height: 100vh;
+        height: 100dvh;
+        overflow-y: auto;
+        background-color: #130d21;
+        color: #eadffd;
+        font-family: "DM Sans", system-ui, -apple-system, sans-serif;
+        line-height: 1.6;
+        padding: 3rem 1.25rem;
+      }
+      .app-fallback main { max-width: 42rem; margin: 0 auto; }
+      .app-fallback h1 {
+        font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+        font-size: 1.75rem;
+        line-height: 1.25;
+        margin: 0 0 1rem;
+      }
+      .app-fallback p { margin: 0 0 1rem; color: #d9cdf3; }
+      .app-fallback ul { margin: 0 0 1rem; padding-left: 1.25rem; color: #d9cdf3; }
+      .app-fallback li { margin-bottom: 0.35rem; }
+      .app-fallback a { color: #e8b84b; }
+      .app-fallback .app-fallback-status { color: #aa96cc; font-size: 0.9rem; }
+    </style>
   </head>
-  <body class="bg-[#0B0F17] text-slate-100 antialiased selection:bg-sky-500/30 selection:text-sky-100">
-    <div id="root"></div>
+  <body class="bg-room-950 text-room-100 antialiased selection:bg-violet-400/30 selection:text-violet-100">
+    <div id="root">
+      <div class="app-fallback">
+        <main>
+          <h1>Dialoq Studio — Gemini multi-speaker text-to-speech</h1>
+          <p>
+            Dialoq Studio is a free, open-source studio that turns dialogue
+            scripts into spoken audio with Gemini 3.8 Flash TTS. It is
+            bring-your-own-key: you paste your own Gemini API key and
+            generation runs on your own Google quota. No Dialoq Studio
+            account is needed.
+          </p>
+          <ul>
+            <li>
+              Up to 3 speaker slots cast from 30 prebuilt voices — Efficient
+              mode generates combined dialogue for up to 2 speakers,
+              Consistent mode supports up to 3.
+            </li>
+            <li>Dialogue scripts up to 15,000 characters, parsed turn by turn.</li>
+            <li>Export the finished audio as WAV, or every turn separately as a ZIP.</li>
+            <li>English and Indonesian interface.</li>
+          </ul>
+          <p lang="id">
+            Dialoq Studio adalah studio text-to-speech multi-speaker yang
+            gratis dan open-source untuk Gemini 3.8 Flash: tulis naskah
+            dialog sampai 15.000 karakter, isi sampai 3 speaker dari 30
+            suara, lalu ekspor WAV atau audio per turn dalam ZIP. Pakai API
+            key Gemini milikmu sendiri, tanpa akun.
+          </p>
+          <p>
+            <a href="https://dialoq-studio.pages.dev/">Open Dialoq Studio</a>
+            ·
+            <a href="https://github.com/kurokichi-dev/dialoq-studio-gemini-tts">Source code on GitHub</a>
+          </p>
+          <p class="app-fallback-status">Loading the studio…</p>
+          <noscript>
+            <p>
+              The studio itself needs JavaScript to run. Please enable
+              JavaScript, or read about the project and run it yourself from
+              the GitHub repository above.
+            </p>
+          </noscript>
+        </main>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

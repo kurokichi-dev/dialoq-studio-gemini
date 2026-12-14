@@ -315,3 +315,79 @@ test('buildTtsRequestPayload returns validation error when turns are empty', () 
   assert.equal(result.payload, null);
   assert.ok(result.error);
 });
+
+test('Mode Konsisten menerima 3 speaker; Hemat dan default tetap menolaknya', async () => {
+  const { planGeneration } = await import('./generationMode');
+  const turns = parseTranscript(
+    'Speaker 1: Halo! Speaker 2: Hai. Speaker 3: Ikut ya. Speaker 1: Silakan.'
+  );
+
+  for (const mode of [undefined, 'efficient'] as const) {
+    const rejected = buildTtsRequestPayload({
+      turns,
+      speakers: THREE_SPEAKER_CONFIGS,
+      mode,
+    });
+    assert.equal(rejected.payload, null);
+    assert.match(rejected.error ?? '', /Mode Konsisten/);
+  }
+
+  const consistent = buildTtsRequestPayload({
+    turns,
+    speakers: THREE_SPEAKER_CONFIGS,
+    mode: 'consistent',
+  });
+  assert.equal(consistent.error, null);
+  assert.ok(consistent.payload);
+  assert.equal(consistent.payload.turns.length, 4);
+
+  // Payload logis itu menjadi request satu speaker sungguhan: tidak ada
+  // request yang membawa speaker lain, jadi server (maks. 2 per request)
+  // menerimanya tanpa perubahan.
+  const plan = planGeneration(consistent.payload, 'consistent');
+  assert.equal(plan.turnCount, 4);
+  assert.equal(plan.requestCount, 4);
+  for (const request of plan.requests) {
+    assert.equal(request.payload.speakers.length, 1);
+    assert.equal(request.payload.turns.length, 1);
+    assert.equal(
+      request.payload.speakers[0].speaker,
+      request.payload.turns[0].speechMetadata.speaker
+    );
+  }
+});
+
+test('Mode Konsisten tetap menolak lebih dari 3 speaker', () => {
+  const turns = parseTranscript('Speaker 1: Halo! Speaker 2: Hai. Speaker 3: Ikut.');
+  const four = [
+    ...turns,
+    { ...turns[0], id: 'asing', index: 3, speaker: 'Speaker 4' as never },
+  ];
+  const result = buildTtsRequestPayload({
+    turns: four,
+    speakers: THREE_SPEAKER_CONFIGS,
+    mode: 'consistent',
+  });
+  assert.equal(result.payload, null);
+  assert.match(result.error ?? '', /maksimal 3 speaker/);
+  const en = buildTtsRequestPayload({
+    turns: four,
+    speakers: THREE_SPEAKER_CONFIGS,
+    mode: 'consistent',
+    locale: 'en',
+  });
+  assert.match(en.error ?? '', /at most 3 speakers/);
+});
+
+test('baris berurutan speaker sama tetap satu turn logis di Mode Konsisten', () => {
+  // Janji produknya per turn, bukan per baris naskah: parser menggabung
+  // baris berurutan speaker sama dan perkiraan request mengikuti rencana.
+  const turns = parseTranscript('Speaker 1: Satu.\nSpeaker 1: Dua.\nSpeaker 2: Tiga.');
+  assert.equal(turns.length, 2);
+  const result = buildTtsRequestPayload({
+    turns,
+    speakers: THREE_SPEAKER_CONFIGS,
+    mode: 'consistent',
+  });
+  assert.equal(result.payload?.turns[0].text, 'Satu. Dua.');
+});

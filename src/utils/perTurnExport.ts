@@ -13,8 +13,8 @@ import type {
  * Alurnya memakai endpoint generate yang sudah ada: tiap turn di-generate
  * secara terpisah sebagai satu turn single-speaker → server otomatis
  * memakai mode single-voice fallback. Karena tiap panggilan hanya membawa
- * 1 speaker, export per turn tetap bisa jalan untuk dialog 3 speaker
- * sekalipun generate utuh (maksimal 2 speaker) tidak bisa.
+ * 1 speaker, export per turn tetap bisa jalan untuk dialog 3 speaker,
+ * termasuk saat mode Hemat (maksimal 2 speaker) yang dipilih.
  *
  * Turn yang dipakai adalah turn HASIL MERGE dari parseTranscript — sama
  * persis dengan yang dikirim saat generate biasa.

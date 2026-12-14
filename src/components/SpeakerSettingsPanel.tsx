@@ -1,4 +1,4 @@
-import { AlertCircle, Loader2, Play, Square } from 'lucide-react';
+import { AlertCircle, Loader2, Play, Square, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { base64ToAudioBlob } from '../utils/audioUtils';
 import {
@@ -19,9 +19,14 @@ import {
   type SpeakerId,
   type VoiceGender,
 } from '../utils/transcriptParser';
+import type { CharacterPreset } from '../utils/presets';
+import type { GenerationMode } from '../utils/generationMode';
+import { PresetDialog } from './PresetDialog';
 
 interface SpeakerSettingsPanelProps {
   speakers: SpeakerConfig[];
+  /** Batas speaker audio gabungan mengikuti mode ini (2 Hemat, 3 Konsisten). */
+  generationMode: GenerationMode;
   /** API key Gemini user — dipakai preview suara, sama seperti generate. */
   apiKey: string;
   onSpeakerVoiceChange: (speaker: SpeakerId, voice: string) => void;
@@ -29,10 +34,52 @@ interface SpeakerSettingsPanelProps {
   onInsertSpeakerLabel: (speaker: SpeakerId) => void;
 }
 
-const SPEAKER_ACCENT: Record<SpeakerId, { heading: string; hover: string }> = {
-  'Speaker 1': { heading: 'text-sky-400', hover: 'hover:text-sky-300' },
-  'Speaker 2': { heading: 'text-amber-400', hover: 'hover:text-amber-300' },
-  'Speaker 3': { heading: 'text-emerald-400', hover: 'hover:text-emerald-300' },
+// Warna channel tiap pemeran — konsisten di seluruh Ruang Rekaman:
+// Speaker 1 violet, Speaker 2 emas, Speaker 3 cyan.
+const SPEAKER_ACCENT: Record<
+  SpeakerId,
+  {
+    heading: string;
+    hover: string;
+    rail: string;
+    avatar: string;
+    preview: string;
+    previewPlaying: string;
+    focus: string;
+  }
+> = {
+  'Speaker 1': {
+    heading: 'text-violet-200',
+    hover: 'hover:text-violet-200',
+    rail: 'bg-violet-400',
+    avatar: 'bg-violet-400/15 border-violet-300/70 text-violet-200',
+    preview:
+      'bg-violet-400 hover:bg-violet-300 border-violet-300 text-room-950',
+    previewPlaying:
+      'bg-violet-400/20 border-violet-300 text-violet-200 hover:bg-violet-400/30',
+    focus: 'focus-visible:ring-violet-300',
+  },
+  'Speaker 2': {
+    heading: 'text-amber-300',
+    hover: 'hover:text-amber-300',
+    rail: 'bg-amber-400',
+    avatar: 'bg-amber-400/15 border-amber-400/70 text-amber-300',
+    preview:
+      'bg-amber-400 hover:bg-amber-300 border-amber-300 text-room-950',
+    previewPlaying:
+      'bg-amber-400/20 border-amber-400 text-amber-300 hover:bg-amber-400/30',
+    focus: 'focus-visible:ring-amber-300',
+  },
+  'Speaker 3': {
+    heading: 'text-cyan-200',
+    hover: 'hover:text-cyan-200',
+    rail: 'bg-cyan-300',
+    avatar: 'bg-cyan-300/15 border-cyan-300/70 text-cyan-200',
+    preview: 'bg-cyan-300 hover:bg-cyan-200 border-cyan-200 text-room-950',
+    previewPlaying:
+      'bg-cyan-300/20 border-cyan-300 text-cyan-200 hover:bg-cyan-300/30',
+    focus: 'focus-visible:ring-cyan-300',
+  },
 };
 
 function VoiceSelect({
@@ -54,7 +101,7 @@ function VoiceSelect({
       id={id}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#0B0F17] text-slate-100 border border-slate-700/80 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus:border-sky-400 transition-colors"
+      className="w-full min-h-11 lg:min-h-10 px-3 py-2 text-sm bg-room-950 text-room-100 border border-room-700/80 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300 focus:border-violet-300 transition-colors"
     >
       {genderGroups.map((group) => (
         <optgroup key={group.gender} label={group.label}>
@@ -73,6 +120,7 @@ function VoiceSelect({
 
 export function SpeakerSettingsPanel({
   speakers,
+  generationMode,
   apiKey,
   onSpeakerVoiceChange,
   onSpeakerStyleChange,
@@ -84,6 +132,7 @@ export function SpeakerSettingsPanel({
   // satu waktu, jadi speaker yang sedang memuat/memutar disimpan tunggal.
   const [playingSpeaker, setPlayingSpeaker] = useState<SpeakerId | null>(null);
   const [loadingSpeaker, setLoadingSpeaker] = useState<SpeakerId | null>(null);
+  const [presetSpeaker, setPresetSpeaker] = useState<SpeakerId | null>(null);
   const [previewErrors, setPreviewErrors] = useState<
     Partial<Record<SpeakerId, string>>
   >({});
@@ -265,17 +314,35 @@ export function SpeakerSettingsPanel({
     onSpeakerVoiceChange(speaker, voice);
   };
 
+  // Preset hanya memasang voice + style pemeran itu; naskah tidak disentuh.
+  // Voice asing (preset lama/rusak) tidak dipasang.
+  const handleApplyPreset = (speaker: SpeakerId, preset: CharacterPreset) => {
+    if (PREBUILT_VOICES.some((voice) => voice.name === preset.voiceName)) {
+      handleVoiceChange(speaker, preset.voiceName);
+    }
+    if (preset.style.trim()) onSpeakerStyleChange(speaker, preset.style);
+  };
+
+  const presetConfig = speakers.find((config) => config.speaker === presetSpeaker);
+
   return (
     <aside
       aria-label={t('speakerSettingsAria')}
-      className="w-full lg:w-[340px] shrink-0 bg-[#111827] border border-slate-800/90 rounded-xl p-5 flex flex-col gap-6"
+      className="w-full h-full min-h-0 overflow-y-auto bg-rail flex flex-col"
     >
-      <div>
-        <h2 className="text-base font-semibold text-slate-100 tracking-tight">
-          {t('speakerSettingsTitle')}
-        </h2>
-        <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-          {t('speakerSettingsDesc')}
+      <div className="sticky top-0 z-10 shrink-0 bg-rail/95 backdrop-blur px-5 pt-5 pb-4 lg:pt-4 lg:pb-3 border-b border-room-800">
+        <div className="flex items-center gap-3">
+          <h2 className="flex-1 min-w-0 text-base font-semibold text-room-50 tracking-tight">
+            {t('castTitle')}
+          </h2>
+          <span className="flex items-center gap-1.5 shrink-0" aria-hidden="true">
+            <span className="w-2 h-2 rounded-full bg-violet-400" />
+            <span className="w-2 h-2 rounded-full bg-amber-400" />
+            <span className="w-2 h-2 rounded-full bg-cyan-300" />
+          </span>
+        </div>
+        <p className="mt-1 text-xs lg:text-[11px] text-room-400 leading-relaxed lg:leading-snug">
+          {generationMode === 'consistent' ? t('castHintConsistent') : t('castHintEfficient')}
         </p>
       </div>
 
@@ -294,19 +361,37 @@ export function SpeakerSettingsPanel({
           <section
             key={config.speaker}
             aria-labelledby={`speaker-${speakerNumber}-heading`}
-            className="pt-4 border-t border-slate-800/80 space-y-3"
+            className="channel-strip relative shrink-0 bg-room-900/50 border-b border-room-800/80 pl-6 pr-5 py-5 lg:py-3 space-y-4 lg:space-y-2"
           >
-            <div className="flex items-center justify-between gap-2">
-              <h3
-                id={`speaker-${speakerNumber}-heading`}
-                className={`text-sm font-semibold ${accent.heading}`}
+            <span
+              className={`absolute left-0 top-0 bottom-0 w-1 ${accent.rail}`}
+              aria-hidden="true"
+            />
+            <div className="flex items-center gap-3">
+              <span
+                className={`inline-flex items-center justify-center w-11 h-11 lg:w-10 lg:h-10 rounded-full border-2 font-display text-sm font-bold shrink-0 ${accent.avatar}`}
+                aria-hidden="true"
               >
-                {config.speaker}
-              </h3>
+                {speakerNumber}
+              </span>
+              <div className="flex-1 min-w-0">
+                <h3
+                  id={`speaker-${speakerNumber}-heading`}
+                  className={`text-sm font-semibold tracking-tight truncate ${accent.heading}`}
+                >
+                  {config.speaker}
+                </h3>
+                <p
+                  className="text-[11px] font-mono text-room-500 truncate"
+                  aria-hidden="true"
+                >
+                  {config.voiceName}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => onInsertSpeakerLabel(config.speaker)}
-                className={`min-h-[32px] text-xs font-medium text-slate-300 ${accent.hover} transition-colors px-2.5 py-1 rounded bg-slate-800/70 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400`}
+                className={`min-h-11 lg:min-h-9 text-xs font-medium text-room-300 ${accent.hover} transition-colors px-3 rounded-full bg-room-800/70 hover:bg-room-800 border border-room-800 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 ${accent.focus}`}
               >
                 {t('insertLabel')}
               </button>
@@ -315,11 +400,11 @@ export function SpeakerSettingsPanel({
             <div className="space-y-1.5">
               <label
                 htmlFor={`speaker-${speakerNumber}-voice`}
-                className="block text-xs font-medium text-slate-300"
+                className="block lg:sr-only text-[11px] font-semibold uppercase tracking-[0.14em] text-room-500"
               >
                 {t('prebuiltVoice')}
               </label>
-              <div className="flex items-start gap-2">
+              <div className="flex items-center gap-2.5">
                 <div className="flex-1 min-w-0">
                   <VoiceSelect
                     id={`speaker-${speakerNumber}-voice`}
@@ -335,10 +420,8 @@ export function SpeakerSettingsPanel({
                   disabled={isLoading}
                   aria-label={previewLabel}
                   title={previewLabel}
-                  className={`inline-flex items-center justify-center w-[42px] h-[42px] shrink-0 rounded-lg border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:opacity-60 disabled:cursor-not-allowed ${
-                    isPlaying
-                      ? 'bg-sky-500/20 border-sky-400/50 text-sky-300 hover:bg-sky-500/30'
-                      : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-100'
+                  className={`inline-flex items-center justify-center w-11 h-11 lg:w-10 lg:h-10 shrink-0 rounded-full border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 ${accent.focus} disabled:opacity-60 disabled:cursor-not-allowed ${
+                    isPlaying ? accent.previewPlaying : accent.preview
                   }`}
                 >
                   {isLoading ? (
@@ -356,7 +439,7 @@ export function SpeakerSettingsPanel({
               {previewError && (
                 <div
                   role="alert"
-                  className="flex items-start gap-2 p-2.5 text-xs text-rose-200 bg-rose-950/40 border border-rose-800/70 rounded-lg"
+                  className="flex items-start gap-2 p-3 text-xs text-rose-200 bg-rose-950/40 border border-rose-800/70 rounded-xl"
                 >
                   <AlertCircle
                     className="w-4 h-4 text-rose-400 shrink-0 mt-0.5"
@@ -370,7 +453,7 @@ export function SpeakerSettingsPanel({
             <div className="space-y-1.5">
               <label
                 htmlFor={`speaker-${speakerNumber}-style`}
-                className="block text-xs font-medium text-slate-300"
+                className="block lg:sr-only text-[11px] font-semibold uppercase tracking-[0.14em] text-room-500"
               >
                 {t('defaultStyle')}
               </label>
@@ -380,13 +463,30 @@ export function SpeakerSettingsPanel({
                 value={config.defaultStyle}
                 onChange={(e) => onSpeakerStyleChange(config.speaker, e.target.value)}
                 placeholder={config.defaultStyle}
-                className="w-full min-h-[42px] px-3 py-2 text-sm bg-[#0B0F17] text-slate-100 placeholder:text-slate-500 border border-slate-700/80 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus:border-sky-400 transition-colors"
+                className="w-full min-h-11 lg:min-h-10 px-3 py-2 text-sm bg-room-950 text-room-100 placeholder:text-room-500 border border-room-700/80 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300 focus:border-violet-300 transition-colors"
               />
             </div>
+
+            <button
+              type="button"
+              onClick={() => setPresetSpeaker(config.speaker)}
+              aria-haspopup="dialog"
+              className={`inline-flex min-h-11 lg:min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-room-800 bg-room-800/70 px-3 text-xs font-medium text-room-300 transition-colors hover:bg-room-800 ${accent.hover} focus:outline-none focus-visible:ring-2 ${accent.focus}`}
+            >
+              <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('presetButton')}
+            </button>
           </section>
         );
       })}
 
+      {presetConfig && (
+        <PresetDialog
+          config={presetConfig}
+          onApply={(preset) => handleApplyPreset(presetConfig.speaker, preset)}
+          onClose={() => setPresetSpeaker(null)}
+        />
+      )}
     </aside>
   );
 }

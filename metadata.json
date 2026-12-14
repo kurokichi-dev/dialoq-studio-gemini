@@ -1,6 +1,8 @@
 {
   "name": "Dialoq Studio",
-  "description": "Multi-speaker Text-to-Speech studio powered by Gemini 3.8 Flash TTS with smart transcript parsing, vocal tags, per-turn style direction, and WAV export.",
+  "description": "Free, open-source Gemini multi-speaker TTS studio for dialogue scripts: 3 speaker slots (Efficient up to 2 speakers combined, Consistent up to 3), 30 voices, 15,000-character scripts, BYOK with your own Gemini key and quota, no account, combined WAV and per-turn ZIP export.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

@@ -5,6 +5,7 @@ import {
   STRINGS,
   type Locale,
 } from './i18n';
+import type { GenerationMode } from './generationMode';
 
 export type SpeakerId = 'Speaker 1' | 'Speaker 2' | 'Speaker 3';
 
@@ -328,15 +329,21 @@ export function parseTranscript(
 /**
  * Builds the validated payload expected by the Gemini 3.8 TTS server route.
  * Generik terhadap jumlah speaker: `speakers` adalah daftar konfigurasi
- * (voice + style default) per speaker — nambah speaker ke-4 nanti tinggal
- * nambah satu entri, tanpa mengubah fungsi ini.
+ * (voice + style default) per speaker.
+ *
+ * Batas speaker mengikuti mode generate (default `efficient`, perilaku
+ * lama): mode Hemat mengirim turn gabungan ke API multi-speaker Gemini
+ * yang mengharuskan tepat 2 speaker, sedangkan Mode Konsisten dipecah
+ * perencana menjadi request satu speaker, jadi 3 speaker sah di sini —
+ * payload logisnya tetap satu, pemecahannya urusan planGeneration.
  */
 export function buildTtsRequestPayload(params: {
   turns: ParsedTurn[];
   speakers: SpeakerConfig[];
   locale?: Locale;
+  mode?: GenerationMode;
 }): BuildPayloadResult {
-  const { turns, speakers, locale = 'id' } = params;
+  const { turns, speakers, locale = 'id', mode = 'efficient' } = params;
 
   if (!turns || turns.length === 0) {
     return {
@@ -356,16 +363,22 @@ export function buildTtsRequestPayload(params: {
   }
 
   // API multi-speaker Gemini mengharuskan TEPAT 2 speaker terkonfigurasi
-  // (dokumen resmi: "Multi-speaker requests require exactly two speakers").
+  // (dokumen resmi: "Multi-speaker requests require exactly two speakers"),
+  // jadi mode Hemat berhenti di 2. Mode Konsisten tidak pernah mengirim
+  // lebih dari satu speaker per request, jadi batasnya 3 speaker naskah.
   // Tolak sejak di client dengan pesan yang jelas, jangan biarkan request
   // jalan lalu gagal 400 dengan pesan generik.
   const distinctSpeakers = new Set(turns.map((t) => t.speaker));
-  if (distinctSpeakers.size > 2) {
+  const maxSpeakers = mode === 'consistent' ? 3 : 2;
+  if (distinctSpeakers.size > maxSpeakers) {
     return {
       payload: null,
-      error: formatMessage(STRINGS[locale].errorTooManySpeakers, {
-        count: formatCount(distinctSpeakers.size, locale),
-      }),
+      error: formatMessage(
+        mode === 'consistent'
+          ? STRINGS[locale].errorTooManySpeakersConsistent
+          : STRINGS[locale].errorTooManySpeakers,
+        { count: formatCount(distinctSpeakers.size, locale) }
+      ),
     };
   }
 
