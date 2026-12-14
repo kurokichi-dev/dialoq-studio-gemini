@@ -1,24 +1,30 @@
 # Dialoq Studio
 
+**会話台本向けの、無料・オープンソースの Gemini マルチスピーカー TTS
+スタジオ — ブラウザで、自分の API キーを使って。**
+
 他の言語で読む: [English](README.md) · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [中文](README.zh.md)
 
-[![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
+[![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini-tts)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
 [![Version](https://img.shields.io/badge/version-1.0.0-blue)](https://dialoq-studio.pages.dev)
 
 **[今すぐ試す → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
 Dialoq Studio は、**Gemini 3.8 Flash TTS** を搭載したブラウザ上の
-マルチスピーカー Text-to-Speech (TTS) スタジオです。最大 **3 人のスピーカー**
-のスロットで会話を書き、各スピーカーの声と話し方を設定し、結合音声の生成
+マルチスピーカー Text-to-Speech (TTS) スタジオです。最大 **3 人のスピーカー**、
+**15,000 文字**までの会話台本を書き、**30 種類のプリビルトボイス**から
+各スピーカーの声を選んで話し方を設定し、結合音声の生成
 方法を選べます。**効率モード**（Efficient/Hemat、デフォルト、マルチ
 スピーカー、最大 2 人、リクエスト少なめ）か、**一貫モード**
 （Consistent/Konsisten、論理ターンごとにシングルスピーカーのリクエスト、
-最大 3 人）です。生成した結果を **WAV ファイル（24 kHz、16-bit モノラル）**
-として聴いてダウンロードできます。
+最大 3 人）です。生成した結果は試聴でき、結合した **WAV ファイル
+（24 kHz、16-bit モノラル）** として、またはターンごとの WAV を含む **ZIP**
+としてダウンロードできます。
 
 > **v1.0.0** — シングルページ、アカウント不要、データを保存する独自
-> サーバーはありません。あなたの API キー（Bring Your Own Key）はブラウザの
+> サーバーはありません。BYOK（Bring Your Own Key）方式で、生成にはあなた
+> 自身の Gemini API キーとクォータを使います。API キーはブラウザの
 > `localStorage` に保存され、リクエストごとに Dialoq の Cloudflare Pages
 > Function へ送信されて、そこから Google へ転送されます。サーバーに保存
 > されることはありません。プロジェクト、履歴、再開用データはあなたの
@@ -183,6 +189,8 @@ Sadachbia, Sadaltager.
 ## 💻 ローカルで実行
 
 ```bash
+git clone https://github.com/kurokichi-dev/dialoq-studio-gemini-tts.git
+cd dialoq-studio-gemini-tts
 bun install     # または: npm install
 bun run dev     # http://localhost:3000 を開く
 ```

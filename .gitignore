@@ -10,3 +10,4 @@ coverage/
 # Decoded binary assets (derived from assets-src/*.b64 at build time)
 public/logo.webp
 public/favicon.png
+public/og-image.png

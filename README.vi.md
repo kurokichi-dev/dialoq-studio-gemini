@@ -1,23 +1,29 @@
 # Dialoq Studio
 
+**Studio TTS Gemini đa giọng nói, miễn phí và mã nguồn mở, cho kịch bản
+hội thoại — ngay trên trình duyệt, dùng API key của chính bạn.**
+
 Đọc bằng: [English](README.md) · [Bahasa Indonesia](README.id.md) · [日本語](README.ja.md) · [中文](README.zh.md)
 
-[![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
+[![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini-tts)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
 [![Version](https://img.shields.io/badge/version-1.0.0-blue)](https://dialoq-studio.pages.dev)
 
 **[Dùng thử ngay → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
 Dialoq Studio là studio Text-to-Speech (TTS) đa giọng nói trên trình duyệt,
-được hỗ trợ bởi **Gemini 3.8 Flash TTS**. Viết đoạn hội thoại với tối đa
-**3 người nói**, đặt giọng nói và phong cách nói cho từng người, rồi chọn
+được hỗ trợ bởi **Gemini 3.8 Flash TTS**. Viết kịch bản hội thoại với tối đa
+**3 người nói** và **15.000 ký tự**, chọn giọng từ **30 giọng có sẵn** và đặt
+phong cách nói cho từng người, rồi chọn
 cách tạo âm thanh gộp: **Tiết kiệm** (Efficient/Hemat, mặc định, đa giọng,
 tối đa 2 người nói, ít yêu cầu hơn) hoặc **Nhất quán** (Consistent/Konsisten,
 mỗi lượt logic trong một yêu cầu một giọng riêng, tối đa 3 người nói). Sau đó
-nghe và tải về dưới dạng file **WAV (24 kHz, 16-bit mono)**.
+nghe và tải về dưới dạng một file **WAV (24 kHz, 16-bit mono)** hoặc các file
+WAV theo từng lượt trong một file **ZIP**.
 
 > **v1.0.0** — một trang duy nhất, không cần tài khoản, không có máy chủ
-> riêng lưu dữ liệu. API key của bạn (Bring Your Own Key) được lưu trong
+> riêng lưu dữ liệu. Đây là BYOK (Bring Your Own Key): việc tạo âm thanh dùng
+> API key và hạn mức Gemini của chính bạn. API key được lưu trong
 > `localStorage` của trình duyệt, gửi kèm mỗi yêu cầu tới Cloudflare Pages
 > Function của Dialoq, rồi được chuyển tiếp từ đó tới Google; key không
 > được lưu trên máy chủ. Dự án, lịch sử và dữ liệu tiếp tục (resume) chỉ nằm
@@ -180,6 +186,8 @@ Sadachbia, Sadaltager.
 ## 💻 Chạy trên máy
 
 ```bash
+git clone https://github.com/kurokichi-dev/dialoq-studio-gemini-tts.git
+cd dialoq-studio-gemini-tts
 bun install     # hoặc: npm install
 bun run dev     # mở http://localhost:3000
 ```

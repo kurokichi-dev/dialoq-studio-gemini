@@ -1,23 +1,29 @@
 # Dialoq Studio
 
+**Studio TTS multi-speaker Gemini yang gratis dan open-source untuk naskah
+dialog — di browser, pakai API key kamu sendiri.**
+
 Baca dalam: [English](README.md) · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md) · [中文](README.zh.md)
 
-[![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
+[![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini-tts)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
 [![Version](https://img.shields.io/badge/version-1.0.0-blue)](https://dialoq-studio.pages.dev)
 
 **[Coba langsung → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
 Dialoq Studio adalah studio Text-to-Speech (TTS) multi-speaker di browser,
-ditenagai **Gemini 3.8 Flash TTS**. Tulis dialog hingga **3 slot speaker**,
-atur voice dan gaya bicara masing-masing speaker, lalu pilih cara audio
+ditenagai **Gemini 3.8 Flash TTS**. Tulis naskah dialog hingga **3 slot
+speaker** dan **15.000 karakter**, pilih voice dari **30 voice bawaan** dan
+atur gaya bicara masing-masing speaker, lalu pilih cara audio
 gabungannya dibuat: **Hemat** (default, multi-speaker, maksimal 2 speaker,
 request lebih sedikit) atau **Konsisten** (tiap turn logis dalam request
 single-speaker-nya sendiri, sampai 3 speaker). Setelah itu dengarkan dan
-unduh hasilnya sebagai file **WAV (24 kHz, 16-bit mono)**.
+unduh hasilnya sebagai satu file **WAV (24 kHz, 16-bit mono)** atau file WAV
+per turn dalam satu **ZIP**.
 
 > **v1.0.0** — satu halaman, tanpa akun, tanpa server sendiri untuk data.
-> API key milikmu (Bring Your Own Key) tersimpan di `localStorage` browser,
+> Ini BYOK (Bring Your Own Key): generate memakai API key dan kuota Gemini
+> milikmu sendiri. Key tersimpan di `localStorage` browser,
 > dikirim pada tiap request ke Pages Function Dialoq, lalu diteruskan dari
 > sana ke Google; key tidak disimpan di server. Proyek, riwayat, dan data
 > resume hanya tinggal di browser kamu.
@@ -182,6 +188,8 @@ Sadachbia, Sadaltager.
 ## 💻 Menjalankan lokal
 
 ```bash
+git clone https://github.com/kurokichi-dev/dialoq-studio-gemini-tts.git
+cd dialoq-studio-gemini-tts
 bun install     # atau: npm install
 bun run dev     # buka http://localhost:3000
 ```

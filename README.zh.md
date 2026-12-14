@@ -1,22 +1,28 @@
 # Dialoq Studio
 
+**面向对话脚本的免费开源 Gemini 多说话人 TTS 工作室 —— 在浏览器中使用
+你自己的 API 密钥。**
+
 其他语言版本：[English](README.md) · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md)
 
-[![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
+[![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini-tts)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
 [![Version](https://img.shields.io/badge/version-1.0.0-blue)](https://dialoq-studio.pages.dev)
 
 **[立即体验 → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
 Dialoq Studio 是一款基于浏览器的多说话人文本转语音（TTS）工作室，由
-**Gemini 3.8 Flash TTS** 驱动。编写最多包含 **3 位说话人**的对话，为每位
-说话人设置声音和说话风格，然后选择合并音频的生成方式：**高效模式**
+**Gemini 3.8 Flash TTS** 驱动。编写最多包含 **3 位说话人**、**15,000 字符**
+的对话脚本，从 **30 种预置声音**中为每位说话人选择声音并设置说话风格，
+然后选择合并音频的生成方式：**高效模式**
 （Efficient/Hemat，默认，多说话人，最多 2 位，请求更少）或**一致模式**
 （Consistent/Konsisten，每个逻辑轮次一个单说话人请求，最多 3 位）。然后
-收听并下载为**WAV 文件（24 kHz、16 位单声道）**。
+收听并下载为一个合并的 **WAV 文件（24 kHz、16 位单声道）**，或下载包含逐轮
+WAV 的 **ZIP**。
 
 > **v1.0.0** — 单页应用，无需账号，没有用于存储数据的自有服务器。
-> 你的 API 密钥（Bring Your Own Key）保存在浏览器的 `localStorage` 中，
+> 这是 BYOK（Bring Your Own Key）：生成使用你自己的 Gemini API 密钥和配额。
+> 密钥保存在浏览器的 `localStorage` 中，
 > 随每次请求发送到 Dialoq 的 Cloudflare Pages Function，再由那里转发给
 > Google；密钥不会存储在服务器上。项目、历史记录和恢复数据只存在于你的
 > 浏览器中。
@@ -150,6 +156,8 @@ Sadachbia, Sadaltager.
 ## 💻 本地运行
 
 ```bash
+git clone https://github.com/kurokichi-dev/dialoq-studio-gemini-tts.git
+cd dialoq-studio-gemini-tts
 bun install     # 或：npm install
 bun run dev     # 打开 http://localhost:3000
 ```

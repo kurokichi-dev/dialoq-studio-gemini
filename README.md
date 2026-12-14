@@ -1,23 +1,32 @@
 # Dialoq Studio
 
+**Free, open-source Gemini multi-speaker TTS for dialogue scripts — in
+your browser, with your own API key.**
+
 Read in: [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [日本語](README.ja.md) · [中文](README.zh.md)
 
-[![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini)](LICENSE)
+[![License: MIT](https://img.shields.io/github/license/kurokichi-dev/dialoq-studio-gemini-tts)](LICENSE)
 [![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fdialoq-studio.pages.dev&label=demo)](https://dialoq-studio.pages.dev)
 [![Version](https://img.shields.io/badge/version-1.0.0-blue)](https://dialoq-studio.pages.dev)
 
 **[Try it live → dialoq-studio.pages.dev](https://dialoq-studio.pages.dev)**
 
-Dialoq Studio is a multi-speaker Text-to-Speech (TTS) studio in the browser,
-powered by **Gemini 3.8 Flash TTS**. Write a dialogue with up to **3 speaker
-slots**, set each speaker's voice and speaking style, and choose how the
-combined audio is generated: **Efficient** (the default, multi-speaker, at
-most 2 speakers, fewer requests) or **Consistent** (each logical turn in its
-own single-speaker request, up to 3 speakers). Then listen and download the
-result as a **WAV file (24 kHz, 16-bit mono)**.
+Dialoq Studio turns dialogue scripts into spoken audio with **Gemini 3.8
+Flash TTS**. Set up to **3 speaker slots** from **30 prebuilt voices**, give
+each speaker a speaking style, and generate scripts of up to **15,000
+characters**. Download one combined **WAV (24 kHz, 16-bit mono)** or per-turn
+WAV files in a **ZIP** — no account needed.
 
-> **v1.0.0** — a single page, no account, no server of its own for data.
-> Your API key (Bring Your Own Key) is stored in the browser's
+What sets it apart is the choice of generation mode: **Efficient** (the
+default) uses multi-speaker requests, for at most 2 speakers in combined
+audio and fewer requests, while **Consistent** generates each logical turn in
+its own single-speaker request — so no other speaker enters that request —
+and supports up to 3 speakers. Consistent uses more quota and does not
+guarantee an identical voice between requests.
+
+> **v1.0.0** — a single page with no server of its own for data. It is
+> bring-your-own-key (BYOK): generation uses your own Gemini API key and
+> quota. The key is stored in the browser's
 > `localStorage`, sent with each request to Dialoq's Cloudflare Pages
 > Function, and forwarded from there to Google; it is not stored on the
 > server. Projects, history, and resume data live only in your browser.
@@ -177,6 +186,8 @@ Sadachbia, Sadaltager.
 ## 💻 Run locally
 
 ```bash
+git clone https://github.com/kurokichi-dev/dialoq-studio-gemini-tts.git
+cd dialoq-studio-gemini-tts
 bun install     # or: npm install
 bun run dev     # open http://localhost:3000
 ```

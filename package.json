@@ -2,6 +2,24 @@
   "name": "dialoq-studio",
   "private": true,
   "version": "1.0.0",
+  "description": "Free, open-source Gemini multi-speaker TTS studio for dialogue scripts — 3 speaker slots, 30 voices, 15,000-character scripts, BYOK, no account, WAV/ZIP export.",
+  "homepage": "https://dialoq-studio.pages.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kurokichi-dev/dialoq-studio-gemini-tts.git"
+  },
+  "bugs": {
+    "url": "https://github.com/kurokichi-dev/dialoq-studio-gemini-tts/issues"
+  },
+  "license": "MIT",
+  "keywords": [
+    "gemini",
+    "text-to-speech",
+    "tts",
+    "multi-speaker-tts",
+    "dialogue",
+    "byok"
+  ],
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",

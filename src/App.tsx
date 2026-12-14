@@ -960,7 +960,7 @@ function AppShell() {
             <CircleHelp className="h-4.5 w-4.5" aria-hidden="true" />
           </button>
           <a
-            href="https://github.com/kurokichi-dev/dialoq-studio-gemini"
+            href="https://github.com/kurokichi-dev/dialoq-studio-gemini-tts"
             target="_blank"
             rel="noopener noreferrer"
             aria-label="GitHub"
