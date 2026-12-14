@@ -37,6 +37,8 @@ export async function requestGenerateAudio(
     headers: {
       'Content-Type': 'application/json',
       'x-gemini-api-key': apiKey,
+      // Server memakai ini untuk bahasa pesan error (default id di server).
+      'x-dialoq-locale': locale,
     },
     body: JSON.stringify(payload),
     signal,

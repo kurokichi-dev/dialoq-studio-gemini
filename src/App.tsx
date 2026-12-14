@@ -1,9 +1,11 @@
-import { AudioLines, FileText, Github, Mic, Users, Volume2 } from 'lucide-react';
+import { AudioLines, ChevronDown, CircleHelp, FileText, FolderOpen, Github, Mic, Users, Volume2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiKeyBar } from './components/ApiKeyBar';
 import { AudioPreviewBar } from './components/AudioPreviewBar';
 import { DialogTemplatePicker } from './components/DialogTemplatePicker';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
+import { OnboardingDialog } from './components/OnboardingDialog';
+import { ProjectsDrawer, type ProjectsDrawerTab } from './components/ProjectsDrawer';
 import { ParsedTurnsPanel } from './components/ParsedTurnsPanel';
 import { SpeakerSettingsPanel } from './components/SpeakerSettingsPanel';
 import { TranscriptEditor } from './components/TranscriptEditor';
@@ -17,6 +19,26 @@ import {
   saveStoredApiKey,
 } from './utils/apiKeyUtils';
 import { base64ToUint8Array } from './utils/audioUtils';
+import {
+  applyFinishingToWav,
+  wavDurationSeconds,
+  type FinishingSettings,
+} from './utils/audioFinishing';
+import {
+  addHistoryEntry,
+  deleteResume,
+  loadResume,
+  saveResume,
+  type ResumeRecord,
+} from './utils/audioStore';
+import {
+  defaultProjectData,
+  duplicateProject,
+  loadProjects,
+  newProject,
+  saveProjects,
+  type ProjectData,
+} from './utils/projects';
 import { ChunkedGenerationError, generateChunksSequentially } from './utils/chunkedGeneration';
 import { chunkRunFingerprint, planChunkPayloads } from './utils/chunkPlanner';
 import { applySpeedToWav, concatWavBytes, normalizeSpeed } from './utils/wavAudio';
@@ -30,22 +52,11 @@ import {
 } from './utils/dialogTemplates';
 import {
   buildTtsRequestPayload,
-  DEFAULT_SPEAKER_1_STYLE,
-  DEFAULT_SPEAKER_1_VOICE,
-  DEFAULT_SPEAKER_2_STYLE,
-  DEFAULT_SPEAKER_2_VOICE,
-  DEFAULT_SPEAKER_3_STYLE,
-  DEFAULT_SPEAKER_3_VOICE,
   getTranscriptLimitError,
   parseTranscript,
-  PREBUILT_VOICES,
   type SpeakerConfig,
   type SpeakerId,
 } from './utils/transcriptParser';
-import {
-  loadStoredWorkspace,
-  saveStoredWorkspace,
-} from './utils/workspaceStorage';
 
 type WorkspaceTab = 'editor' | 'turns';
 type MobileView = 'script' | 'voices' | 'audio';
@@ -57,41 +68,72 @@ interface GenerateResumeState {
   total: number;
 }
 
+const ONBOARDING_STORAGE_KEY = 'dialoq_onboarding_done_v1';
+
+// loadProjects hanya sekali per muat halaman: initializer useState boleh
+// dipanggil dua kali oleh StrictMode di dev, dan panggilan kedua akan
+// membaca proyek yang baru saja ditulis panggilan pertama sebagai
+// 'stored' — pengguna baru lalu tidak pernah melihat onboarding.
+let initialProjectsCache: ReturnType<typeof loadProjects> | null = null;
+function loadInitialProjects(options: Parameters<typeof loadProjects>[0]) {
+  initialProjectsCache ??= loadProjects(options);
+  return initialProjectsCache;
+}
+
+function onboardingAlreadyDone(): boolean {
+  try {
+    return window.localStorage.getItem(ONBOARDING_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 function AppShell() {
   const { t, locale } = useI18n();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('editor');
   const [mobileView, setMobileView] = useState<MobileView>('script');
-  // Pulihkan workspace terakhir dari localStorage (naskah + pengaturan
-  // speaker). Kalau belum pernah tersimpan, mulai dari sampel bawaan
-  // sesuai bahasa aktif.
-  const [storedWorkspace] = useState(() => loadStoredWorkspace());
-  const storedVoice = (value: string, fallback: string) =>
-    PREBUILT_VOICES.some((voice) => voice.name === value) ? value : fallback;
-  const storedStyle = (value: string, fallback: string) =>
-    value.trim().length > 0 ? value : fallback;
-
-  const [transcript, setTranscript] = useState<string>(
-    storedWorkspace?.transcript ?? SAMPLE_TRANSCRIPTS[locale]
+  // Proyek adalah satu-satunya sumber kebenaran naskah/pemeran/speed/
+  // finishing. Workspace v0.1.3 dimigrasi otomatis oleh loadProjects
+  // (key lamanya dibiarkan utuh); pengguna baru mulai dari naskah contoh.
+  const [initialProjects] = useState(() =>
+    loadInitialProjects({
+      sampleTranscript: SAMPLE_TRANSCRIPTS[locale],
+      migratedName: t('projectMigrated'),
+      untitledName: t('projectUntitled'),
+    })
   );
-  // Konfigurasi speaker disimpan sebagai array generik — nambah speaker
-  // ke-4 nanti tinggal tambah satu entri di sini.
-  const [speakers, setSpeakers] = useState<SpeakerConfig[]>([
-    {
-      speaker: 'Speaker 1',
-      voiceName: storedVoice(storedWorkspace?.speaker1Voice ?? '', DEFAULT_SPEAKER_1_VOICE),
-      defaultStyle: storedStyle(storedWorkspace?.speaker1Style ?? '', DEFAULT_SPEAKER_1_STYLE),
-    },
-    {
-      speaker: 'Speaker 2',
-      voiceName: storedVoice(storedWorkspace?.speaker2Voice ?? '', DEFAULT_SPEAKER_2_VOICE),
-      defaultStyle: storedStyle(storedWorkspace?.speaker2Style ?? '', DEFAULT_SPEAKER_2_STYLE),
-    },
-    {
-      speaker: 'Speaker 3',
-      voiceName: storedVoice(storedWorkspace?.speaker3Voice ?? '', DEFAULT_SPEAKER_3_VOICE),
-      defaultStyle: storedStyle(storedWorkspace?.speaker3Style ?? '', DEFAULT_SPEAKER_3_STYLE),
-    },
-  ]);
+  const [projectsState, setProjectsState] = useState(initialProjects.state);
+  const activeProject =
+    projectsState.projects.find((project) => project.id === projectsState.activeId) ??
+    projectsState.projects[0];
+  const { transcript, speakers, speed, finishing } = activeProject.data;
+
+  const updateActiveData = (update: (data: ProjectData) => ProjectData) => {
+    setProjectsState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((project) =>
+        project.id === prev.activeId
+          ? { ...project, updatedAt: Date.now(), data: update(project.data) }
+          : project
+      ),
+    }));
+  };
+  const setTranscript = (value: string | ((prev: string) => string)) =>
+    updateActiveData((data) => ({
+      ...data,
+      transcript: typeof value === 'function' ? value(data.transcript) : value,
+    }));
+  const setSpeakers = (
+    value: SpeakerConfig[] | ((prev: SpeakerConfig[]) => SpeakerConfig[])
+  ) =>
+    updateActiveData((data) => ({
+      ...data,
+      speakers: typeof value === 'function' ? value(data.speakers) : value,
+    }));
+  const setSpeed = (next: number) => updateActiveData((data) => ({ ...data, speed: next }));
+  const setFinishing = (next: FinishingSettings) =>
+    updateActiveData((data) => ({ ...data, finishing: next }));
+
   const [customStyles, setCustomStyles] = useState<Record<string, string>>({});
 
   const handleSpeakerVoiceChange = (speaker: SpeakerId, voice: string) => {
@@ -111,12 +153,23 @@ function AppShell() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [rawAudio, setRawAudio] = useState<Uint8Array | null>(null);
-  const [speed, setSpeed] = useState(() => normalizeSpeed(storedWorkspace?.speed));
   const [isProcessingSpeed, setIsProcessingSpeed] = useState(false);
   const [generateProgress, setGenerateProgress] = useState<{ current: number; total: number } | null>(null);
   const [resumeState, setResumeState] = useState<GenerateResumeState | null>(null);
   const [completedFingerprint, setCompletedFingerprint] = useState<string | null>(null);
   const [lastTurnCount, setLastTurnCount] = useState<number | null>(null);
+  const [drawerTab, setDrawerTab] = useState<ProjectsDrawerTab | null>(null);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
+  const [persistedResume, setPersistedResume] = useState<ResumeRecord | null>(null);
+  // Onboarding hanya untuk pengguna yang benar-benar baru: belum ada
+  // proyek/workspace lama, belum ada API key, dan belum pernah ditutup.
+  const [onboardingOpen, setOnboardingOpen] = useState(
+    () =>
+      initialProjects.source === 'new' &&
+      apiKey.trim().length === 0 &&
+      !onboardingAlreadyDone()
+  );
   const audioUrlRef = useRef<string | null>(null);
   const cancelRequestedRef = useRef(false);
 
@@ -141,24 +194,12 @@ function AppShell() {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
 
-  // Autosave workspace (debounce 400 ms) supaya naskah tidak hilang
-  // saat halaman di-refresh.
+  // Autosave semua proyek (debounce 400 ms). Key workspace lama
+  // (dialoq_workspace_v1) sengaja tidak dihapus atau diubah.
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const bySpeaker = new Map(speakers.map((s) => [s.speaker, s]));
-      saveStoredWorkspace({
-        transcript,
-        speaker1Voice: bySpeaker.get('Speaker 1')?.voiceName ?? '',
-        speaker2Voice: bySpeaker.get('Speaker 2')?.voiceName ?? '',
-        speaker3Voice: bySpeaker.get('Speaker 3')?.voiceName ?? '',
-        speaker1Style: bySpeaker.get('Speaker 1')?.defaultStyle ?? '',
-        speaker2Style: bySpeaker.get('Speaker 2')?.defaultStyle ?? '',
-        speaker3Style: bySpeaker.get('Speaker 3')?.defaultStyle ?? '',
-        speed,
-      });
-    }, 400);
+    const timer = window.setTimeout(() => saveProjects(projectsState), 400);
     return () => window.clearTimeout(timer);
-  }, [transcript, speakers, speed]);
+  }, [projectsState]);
 
   const parsedTurns = useMemo(
     () => parseTranscript(transcript, customStyles),
@@ -180,25 +221,77 @@ function AppShell() {
     return { payloads, fingerprint: chunkRunFingerprint(payloads), error: null };
   }, [parsedTurns, speakers, locale]);
 
-  // Resume hanya sah untuk naskah/voice/style yang persis sama.
+  // Titik lanjut proyek aktif dimuat dari IndexedDB tiap proyek dibuka,
+  // jadi chunk yang selesai tahan refresh maupun ganti proyek.
   useEffect(() => {
-    if (resumeState && resumeState.fingerprint !== generationPlan?.fingerprint) {
+    let cancelled = false;
+    setPersistedResume(null);
+    void loadResume(activeProject.id).then((record) => {
+      if (!cancelled) setPersistedResume(record);
+    });
+    return () => { cancelled = true; };
+  }, [activeProject.id]);
+
+  // Resume hanya sah untuk naskah/voice/style yang persis sama. Record
+  // yang fingerprint-nya tidak lagi cocok (naskah diedit, voice diganti),
+  // kosong, atau sudah lengkap tidak ditawarkan dan dibersihkan.
+  useEffect(() => {
+    if (isGenerating) return;
+    const fingerprint = generationPlan?.fingerprint ?? '';
+    if (persistedResume && persistedResume.projectId === activeProject.id) {
+      const done = persistedResume.completed.filter(Boolean).length;
+      if (
+        fingerprint &&
+        persistedResume.fingerprint === fingerprint &&
+        done > 0 &&
+        done < persistedResume.total
+      ) {
+        setResumeState((prev) =>
+          prev?.completed === persistedResume.completed
+            ? prev
+            : {
+                fingerprint,
+                completed: persistedResume.completed,
+                failedIndex: Math.min(
+                  Math.max(persistedResume.failedIndex, 0),
+                  persistedResume.total - 1
+                ),
+                total: persistedResume.total,
+              }
+        );
+      } else {
+        void deleteResume(persistedResume.projectId);
+        setPersistedResume(null);
+        setResumeState(null);
+      }
+      return;
+    }
+    if (resumeState && resumeState.fingerprint !== fingerprint) {
+      // Termasuk record tanpa chunk selesai (batal/gagal di bagian 1)
+      // yang sengaja tidak dipegang sebagai persistedResume.
+      void deleteResume(activeProject.id);
       setResumeState(null);
     }
-  }, [generationPlan, resumeState]);
+  }, [persistedResume, generationPlan, isGenerating, activeProject.id, resumeState]);
 
-  // Speed diproses dari audio mentah di memori; mengubah slider tidak
-  // pernah memanggil Gemini lagi. Debounce singkat agar drag tetap ringan.
+  // Pipeline audio lokal: mentah -> speed -> finishing, untuk preview,
+  // download, riwayat, dan export per turn. Speed (WSOLA) mengubah peak
+  // dan tepi audio, jadi finishing jalan terakhir: normalisasi mengunci
+  // level akhir, trim memotong hening di tepi yang sebenarnya, dan fade
+  // menutup ujung yang sebenarnya. Semua dari audio mentah di memori —
+  // mengubah slider/sakelar tidak pernah memanggil API.
   useEffect(() => {
     if (!rawAudio) {
       setAudioUrl(null);
       setIsProcessingSpeed(false);
       return;
     }
-    setIsProcessingSpeed(speed !== 1);
+    const needsProcessing =
+      speed !== 1 || finishing.normalize || finishing.trimSilence || finishing.fade;
+    setIsProcessingSpeed(needsProcessing);
     const timer = window.setTimeout(() => {
       try {
-        const bytes = applySpeedToWav(rawAudio, speed);
+        const bytes = applyFinishingToWav(applySpeedToWav(rawAudio, speed), finishing);
         const nextUrl = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'audio/wav' }));
         const oldUrl = audioUrlRef.current;
         audioUrlRef.current = nextUrl;
@@ -209,9 +302,9 @@ function AppShell() {
       } finally {
         setIsProcessingSpeed(false);
       }
-    }, speed === 1 ? 0 : 200);
+    }, needsProcessing ? 200 : 0);
     return () => window.clearTimeout(timer);
-  }, [rawAudio, speed, t]);
+  }, [rawAudio, speed, finishing, t]);
 
   useEffect(() => () => {
     if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
@@ -322,6 +415,111 @@ function AppShell() {
     setErrorMessage(null);
   };
 
+  // --- Proyek ---------------------------------------------------------
+  // Ganti proyek membersihkan sesi (style per baris, error, audio di
+  // memori); resume proyek tujuan dimuat efek IndexedDB di atas.
+  const clearSession = () => {
+    setCustomStyles({});
+    setErrorMessage(null);
+    setNoticeMessage(null);
+    setRawAudio(null);
+    setCompletedFingerprint(null);
+    setLastTurnCount(null);
+    setResumeState(null);
+    setPersistedResume(null);
+    setActiveTab('editor');
+  };
+
+  const uniqueProjectName = (base: string) => {
+    const names = new Set(projectsState.projects.map((project) => project.name));
+    if (!names.has(base)) return base;
+    let n = 2;
+    while (names.has(`${base} ${n}`)) n++;
+    return `${base} ${n}`;
+  };
+
+  const handleOpenProject = (id: string) => {
+    if (id === activeProject.id || isGenerating) return;
+    clearSession();
+    setProjectsState((prev) => ({ ...prev, activeId: id }));
+  };
+
+  const handleNewProject = () => {
+    if (isGenerating) return;
+    const project = newProject(uniqueProjectName(t('projectUntitled')), defaultProjectData(''));
+    clearSession();
+    setProjectsState((prev) => ({
+      ...prev,
+      activeId: project.id,
+      projects: [...prev.projects, project],
+    }));
+    setMobileView('script');
+  };
+
+  const handleRenameProject = (id: string, name: string) => {
+    setProjectsState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((project) =>
+        project.id === id ? { ...project, name, updatedAt: Date.now() } : project
+      ),
+    }));
+  };
+
+  const handleDuplicateProject = (id: string) => {
+    const source = projectsState.projects.find((project) => project.id === id);
+    if (!source || isGenerating) return;
+    const copy = duplicateProject(
+      source,
+      uniqueProjectName(t('projectCopyName', { name: source.name }))
+    );
+    setProjectsState((prev) => ({ ...prev, projects: [...prev.projects, copy] }));
+  };
+
+  const handleImportProject = (name: string, data: ProjectData) => {
+    if (isGenerating) return;
+    const project = newProject(name.trim() || t('projectUntitled'), data);
+    clearSession();
+    setProjectsState((prev) => ({
+      ...prev,
+      activeId: project.id,
+      projects: [...prev.projects, project],
+    }));
+    setMobileView('script');
+  };
+
+  const handleDeleteProject = (id: string) => {
+    if (isGenerating) return;
+    void deleteResume(id);
+    const remaining = projectsState.projects.filter((project) => project.id !== id);
+    if (id === activeProject.id) clearSession();
+    if (remaining.length === 0) {
+      // Proyek terakhir: gantinya proyek kosong baru, ruang tidak pernah kosong.
+      const replacement = newProject(t('projectUntitled'), defaultProjectData(''));
+      setProjectsState({ version: 1, activeId: replacement.id, projects: [replacement] });
+      return;
+    }
+    setProjectsState((prev) => ({
+      ...prev,
+      projects: remaining,
+      activeId: prev.activeId === id ? remaining[0].id : prev.activeId,
+    }));
+  };
+
+  const handleDiscardResume = () => {
+    void deleteResume(activeProject.id);
+    setPersistedResume(null);
+    setResumeState(null);
+  };
+
+  const closeOnboarding = () => {
+    setOnboardingOpen(false);
+    try {
+      window.localStorage.setItem(ONBOARDING_STORAGE_KEY, '1');
+    } catch {
+      // Privacy mode: panduan tetap bisa dibuka dari tombol bantuan.
+    }
+  };
+
   const runGenerateAudio = async (resume: boolean) => {
     if (window.innerWidth < 1024) setMobileView('audio');
     setErrorMessage(null);
@@ -344,6 +542,16 @@ function AppShell() {
     const completed = resume && resumeState?.fingerprint === fingerprint
       ? resumeState.completed
       : undefined;
+    // Proyek dan pengaturan dikunci saat mulai: riwayat dan resume harus
+    // menunjuk proyek yang benar-benar digenerate.
+    const project = activeProject;
+    setNoticeMessage(null);
+    if (!resume) {
+      // Generate dari nol menimpa titik lanjut lama.
+      setResumeState(null);
+      setPersistedResume(null);
+      void deleteResume(project.id);
+    }
     cancelRequestedRef.current = false;
     setIsGenerating(true);
 
@@ -352,6 +560,19 @@ function AppShell() {
         items: payloads,
         completed,
         onProgress: (current, total) => setGenerateProgress({ current, total }),
+        // Tiap chunk sukses langsung disimpan: refresh di tengah generate
+        // tidak membuang bagian yang sudah dibayar API.
+        onChunkComplete: (index, completedChunks) => {
+          const next = completedChunks.findIndex((chunk) => !chunk);
+          void saveResume({
+            projectId: project.id,
+            fingerprint,
+            total: payloads.length,
+            failedIndex: next === -1 ? index : next,
+            completed: completedChunks,
+            updatedAt: Date.now(),
+          });
+        },
         request: async (payload) => {
           if (cancelRequestedRef.current) {
             throw new DOMException('The operation was aborted.', 'AbortError');
@@ -382,6 +603,8 @@ function AppShell() {
         joined = concatWavBytes(parts);
       } catch {
         setResumeState(null);
+        setPersistedResume(null);
+        void deleteResume(project.id);
         setErrorMessage(t('errorAudioProcess'));
         return;
       }
@@ -389,9 +612,44 @@ function AppShell() {
       setCompletedFingerprint(fingerprint);
       setLastTurnCount(parsedTurns.length);
       setResumeState(null);
+      setPersistedResume(null);
+      void deleteResume(project.id);
+      // Riwayat menyimpan audio terproses (speed + finishing saat ini).
+      // Gagal menyimpan tidak menggagalkan generate — cukup pemberitahuan.
+      try {
+        const processed = applyFinishingToWav(applySpeedToWav(joined, speed), finishing);
+        const entry = await addHistoryEntry({
+          projectId: project.id,
+          projectName: project.name,
+          createdAt: Date.now(),
+          durationSeconds: wavDurationSeconds(processed),
+          speed,
+          finishing: { ...finishing },
+          turnCount: parsedTurns.length,
+          audio: processed,
+        });
+        if (entry) setHistoryVersion((version) => version + 1);
+        else setNoticeMessage(t('historyStorageFailed'));
+      } catch {
+        setNoticeMessage(t('historyStorageFailed'));
+      }
       if (window.innerWidth < 1024) setMobileView('audio');
     } catch (err: unknown) {
       if (err instanceof ChunkedGenerationError) {
+        // Gagal maupun batal oleh pengguna: bagian yang selesai disimpan
+        // dan tetap bisa dilanjutkan (atau dibuang lewat tombol di deck).
+        const record: ResumeRecord = {
+          projectId: project.id,
+          fingerprint,
+          total: payloads.length,
+          failedIndex: err.chunkIndex,
+          completed: err.completed,
+          updatedAt: Date.now(),
+        };
+        void saveResume(record);
+        setPersistedResume(
+          err.completed.some(Boolean) ? record : null
+        );
         setResumeState({
           fingerprint,
           completed: err.completed,
@@ -459,7 +717,7 @@ function AppShell() {
 
       {/* Bilah atas ruang rekaman — identitas, status key, bahasa. */}
       <header className="relative z-40 h-16 shrink-0 border-b border-room-800 bg-room-950/95">
-        <div className="h-full px-3 sm:px-5 flex items-center gap-2.5 sm:gap-4">
+        <div className="h-full px-2.5 sm:px-5 flex items-center gap-1.5 sm:gap-4">
           <a
             href="/"
             className="flex items-center gap-2.5 shrink-0 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
@@ -480,12 +738,7 @@ function AppShell() {
               </span>
             </span>
           </a>
-          <span className="hidden lg:inline-flex items-center gap-1.5 text-[11px] font-mono text-room-400">
-            v0.1.3
-            <span className="px-1.5 py-0.5 text-[10px] font-sans font-bold tracking-wide text-room-950 bg-amber-300 rounded">
-              BETA
-            </span>
-          </span>
+          <span className="hidden lg:inline text-[11px] font-mono text-room-400">v1.0.0</span>
 
           <div className="flex-1" />
 
@@ -495,6 +748,16 @@ function AppShell() {
             onClearApiKey={handleClearApiKey}
           />
           <LanguageSwitcher />
+          <button
+            type="button"
+            onClick={() => setOnboardingOpen(true)}
+            aria-label={t('onboardingHelpAria')}
+            title={t('onboardingHelpAria')}
+            aria-haspopup="dialog"
+            className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-room-800 text-room-300 transition-colors hover:border-room-600 hover:text-amber-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+          >
+            <CircleHelp className="h-4.5 w-4.5" aria-hidden="true" />
+          </button>
           <a
             href="https://github.com/kurokichi-dev/dialoq-studio-gemini"
             target="_blank"
@@ -530,7 +793,7 @@ function AppShell() {
             aria-label={t('workspaceAria')}
             className={`${mobileView === 'script' ? 'flex' : 'hidden'} lg:flex flex-1 min-w-0 min-h-0 flex-col`}
           >
-            <div className="min-h-14 shrink-0 px-3 sm:px-5 py-2 flex flex-wrap lg:flex-nowrap items-center gap-2 border-b border-room-800/80">
+            <div className="min-h-14 shrink-0 px-3 sm:px-5 py-2 flex flex-wrap lg:flex-nowrap items-center gap-1.5 sm:gap-2 border-b border-room-800/80">
               <div
                 role="tablist"
                 aria-label={t('tablistAria')}
@@ -564,6 +827,19 @@ function AppShell() {
                 </button>
               </div>
 
+              <button
+                type="button"
+                onClick={() => setDrawerTab('projects')}
+                aria-haspopup="dialog"
+                aria-label={t('projectOpenButtonAria', { name: activeProject.name })}
+                title={activeProject.name}
+                className="inline-flex min-h-11 min-w-0 max-w-[42vw] cursor-pointer items-center gap-2 rounded-full border border-room-700/80 bg-room-900 px-3.5 text-xs font-semibold text-room-100 transition-colors hover:bg-room-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300 sm:max-w-[210px]"
+              >
+                <FolderOpen className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+                <span className="min-w-0 truncate">{activeProject.name}</span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-room-400" aria-hidden="true" />
+              </button>
+
               <div className="flex-1 hidden sm:block" />
 
               <DialogTemplatePicker
@@ -580,7 +856,7 @@ function AppShell() {
               >
                 <Mic className="w-4 h-4" aria-hidden="true" />
                 <span className="hidden xl:inline">{t('loadSample')}</span>
-                <span className="hidden sm:inline xl:hidden">{t('loadSampleShort')}</span>
+                <span className="hidden sm:inline lg:hidden">{t('loadSampleShort')}</span>
               </button>
             </div>
 
@@ -648,6 +924,11 @@ function AppShell() {
             onGenerate={handleGenerateAudio}
             onResume={handleResumeGenerate}
             onCancel={handleCancelGenerate}
+            finishing={finishing}
+            onFinishingChange={setFinishing}
+            onDiscardResume={handleDiscardResume}
+            onOpenHistory={() => setDrawerTab('history')}
+            noticeMessage={noticeMessage}
           />
         </div>
       </main>
@@ -675,6 +956,25 @@ function AppShell() {
           </button>
         ))}
       </nav>
+
+      {drawerTab && (
+        <ProjectsDrawer
+          tab={drawerTab}
+          onTabChange={setDrawerTab}
+          projects={projectsState.projects}
+          activeId={activeProject.id}
+          busy={isGenerating}
+          historyVersion={historyVersion}
+          onClose={() => setDrawerTab(null)}
+          onOpen={handleOpenProject}
+          onNew={handleNewProject}
+          onRename={handleRenameProject}
+          onDuplicate={handleDuplicateProject}
+          onDelete={handleDeleteProject}
+          onImport={handleImportProject}
+        />
+      )}
+      {onboardingOpen && <OnboardingDialog onClose={closeOnboarding} />}
     </div>
   );
 }

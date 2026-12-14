@@ -91,3 +91,26 @@ test('requestGenerateAudio returns audio result on success', async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test('requestGenerateAudio mengirim header x-dialoq-locale sesuai bahasa UI', async () => {
+  const originalFetch = globalThis.fetch;
+  const seen: Array<Record<string, string>> = [];
+  try {
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      seen.push({ ...(init?.headers as Record<string, string>) });
+      return new Response(JSON.stringify(audioResponseBody()), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    await requestGenerateAudio(PAYLOAD, 'AIzaTestKey123', new AbortController().signal, 'en');
+    await requestGenerateAudio(PAYLOAD, 'AIzaTestKey123', new AbortController().signal);
+
+    assert.equal(seen[0]['x-dialoq-locale'], 'en');
+    assert.equal(seen[1]['x-dialoq-locale'], 'id');
+    assert.equal(seen[0]['x-gemini-api-key'], 'AIzaTestKey123');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

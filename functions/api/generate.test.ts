@@ -5,8 +5,10 @@ import {
   buildSpeakerVoiceConfigs,
   ensureWavBytes,
   getRequestLimitError,
+  REQUEST_MAX_BODY_BYTES,
   REQUEST_MAX_SPOKEN_CHARS,
   findUnknownVoice,
+  mapUpstreamError,
   mergeConsecutiveSameSpeakerTurns,
   onRequestPost,
   planTtsRequest,
@@ -297,4 +299,182 @@ test('batas request server menerima chunk client dan menolak request raksasa', (
   assert.equal(REQUEST_MAX_SPOKEN_CHARS, 4000);
   assert.equal(getRequestLimitError([{ text: 'x'.repeat(3500) }]), null);
   assert.match(getRequestLimitError([{ text: 'x'.repeat(4001) }]) ?? '', /4000/);
+});
+
+function postRequest(
+  body: string,
+  headers: Record<string, string> = {},
+  url = 'https://dialoq-studio.pages.dev/api/generate'
+): Request {
+  return new Request(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body,
+  });
+}
+
+const VALID_BODY = JSON.stringify({
+  turns: [{ text: 'Halo', speechMetadata: { speaker: 'Speaker 1' } }],
+});
+
+test('pengaman: metode selain POST ditolak 405 dengan header Allow', async () => {
+  const res = await onRequestPost(
+    createContext(new Request('https://dialoq-studio.pages.dev/api/generate'))
+  );
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get('allow'), 'POST');
+});
+
+test('pengaman: content-type bukan JSON ditolak 415, JSON+charset diterima', async () => {
+  const rejected = await onRequestPost(
+    createContext(postRequest(VALID_BODY, { 'Content-Type': 'text/plain' }))
+  );
+  assert.equal(rejected.status, 415);
+
+  // Charset sah: lolos cek content-type, berhenti di validasi turns kosong.
+  const accepted = await onRequestPost(
+    createContext(
+      postRequest(JSON.stringify({ turns: [] }), {
+        'Content-Type': 'application/json; charset=utf-8',
+        'x-gemini-api-key': 'AIzaTestKey123',
+      })
+    )
+  );
+  assert.equal(accepted.status, 400);
+});
+
+test('pengaman: body melewati batas ditolak 413 sebelum di-parse', async () => {
+  assert.equal(REQUEST_MAX_BODY_BYTES, 256 * 1024);
+  const huge = JSON.stringify({ turns: [], padding: 'x'.repeat(REQUEST_MAX_BODY_BYTES) });
+  const res = await onRequestPost(
+    createContext(postRequest(huge, { 'x-gemini-api-key': 'AIzaTestKey123' }))
+  );
+  assert.equal(res.status, 413);
+});
+
+test('pengaman: JSON rusak dan JSON bukan objek ditolak 400', async () => {
+  for (const body of ['{bukan json', '[]', '"teks"', '']) {
+    const res = await onRequestPost(
+      createContext(postRequest(body, { 'x-gemini-api-key': 'AIzaTestKey123' }))
+    );
+    assert.equal(res.status, 400, `body: ${JSON.stringify(body)}`);
+  }
+});
+
+test('pengaman Origin: same-origin lolos, lintas-origin 403, tanpa Origin diizinkan', async () => {
+  const emptyTurns = JSON.stringify({ turns: [] });
+  const key = { 'x-gemini-api-key': 'AIzaTestKey123' };
+
+  // Same-origin produksi/preview: berhenti di 400 turns kosong, bukan 403.
+  for (const [url, origin] of [
+    ['https://dialoq-studio.pages.dev/api/generate', 'https://dialoq-studio.pages.dev'],
+    ['https://preview.dialoq-studio.pages.dev/api/generate', 'https://preview.dialoq-studio.pages.dev'],
+    ['http://localhost:3000/api/generate', 'http://localhost:3000'],
+  ] as const) {
+    const res = await onRequestPost(
+      createContext(postRequest(emptyTurns, { ...key, Origin: origin }, url))
+    );
+    assert.equal(res.status, 400, url);
+  }
+
+  // Host beda, port beda, dan Origin "null" semuanya lintas-origin.
+  for (const origin of ['https://situs-lain.example', 'https://dialoq-studio.pages.dev:8443', 'null']) {
+    const res = await onRequestPost(
+      createContext(postRequest(emptyTurns, { ...key, Origin: origin }))
+    );
+    assert.equal(res.status, 403, origin);
+  }
+
+  // Tanpa Origin (curl/alat non-browser, BYOK tanpa cookie): diizinkan.
+  const noOrigin = await onRequestPost(createContext(postRequest(emptyTurns, key)));
+  assert.equal(noOrigin.status, 400);
+});
+
+test('API key hanya dari header: key di body saja tetap 401', async () => {
+  const res = await onRequestPost(
+    createContext(
+      postRequest(
+        JSON.stringify({
+          apiKey: 'AIzaTestKey123',
+          turns: [{ text: 'Halo', speechMetadata: { speaker: 'Speaker 1' } }],
+        })
+      )
+    )
+  );
+  assert.equal(res.status, 401);
+});
+
+test('pesan error mengikuti x-dialoq-locale, default dan nilai asing = Indonesia', async () => {
+  const id = await onRequestPost(createContext(postRequest(VALID_BODY)));
+  assert.equal(id.status, 401);
+  assert.match(((await id.json()) as { error: string }).error, /wajib diisi/);
+
+  const en = await onRequestPost(
+    createContext(postRequest(VALID_BODY, { 'x-dialoq-locale': 'en' }))
+  );
+  assert.equal(en.status, 401);
+  assert.match(((await en.json()) as { error: string }).error, /API key is required/);
+
+  const asing = await onRequestPost(
+    createContext(postRequest(VALID_BODY, { 'x-dialoq-locale': 'fr' }))
+  );
+  assert.match(((await asing.json()) as { error: string }).error, /wajib diisi/);
+
+  // Error validasi (voice tidak dikenal) juga dwibahasa.
+  const voiceEn = await onRequestPost(
+    createContext(
+      postRequest(
+        JSON.stringify({
+          turns: [{ text: 'Halo', speechMetadata: { speaker: 'Speaker 1' } }],
+          speakers: [{ speaker: 'Speaker 1', voiceName: 'NotARealVoice' }],
+        }),
+        { 'x-gemini-api-key': 'AIzaTestKey123', 'x-dialoq-locale': 'en' }
+      )
+    )
+  );
+  assert.equal(voiceEn.status, 400);
+  assert.match(((await voiceEn.json()) as { error: string }).error, /is not recognized/);
+});
+
+test('mapUpstreamError: 429 kuota, key salah 401, timeout 504, 404 model — ID/EN tanpa bocor', () => {
+  const secret = 'AIzaSyD-SECRET-KEY-LEAKED-12345';
+
+  const quotaId = mapUpstreamError({ status: 429, message: 'Quota exceeded ' + secret });
+  assert.equal(quotaId.status, 429);
+  assert.match(quotaId.message, /Batas penggunaan/);
+  const quotaEn = mapUpstreamError({ status: 429, message: 'Quota exceeded ' + secret }, 'en');
+  assert.equal(quotaEn.status, 429);
+  assert.match(quotaEn.message, /usage limit was reached/);
+
+  for (const err of [
+    { status: 403, message: 'PERMISSION_DENIED key=' + secret },
+    { status: 400, message: 'API_KEY_INVALID: ' + secret },
+  ]) {
+    const id = mapUpstreamError(err);
+    assert.equal(id.status, 401);
+    assert.match(id.message, /tidak valid atau tidak memiliki izin/);
+    const en = mapUpstreamError(err, 'en');
+    assert.equal(en.status, 401);
+    assert.match(en.message, /invalid or lacks permission/);
+    assert.equal(id.message.includes(secret), false);
+    assert.equal(en.message.includes(secret), false);
+  }
+
+  for (const err of [
+    { status: 504, message: 'gateway' },
+    { status: 408, message: 'slow' },
+    { name: 'AbortError', message: 'aborted ' + secret },
+    { message: 'DEADLINE_EXCEEDED ' + secret },
+  ]) {
+    const result = mapUpstreamError(err, 'en');
+    assert.equal(result.status, 504);
+    assert.match(result.message, /timeout/);
+    assert.equal(result.message.includes(secret), false);
+  }
+
+  const notFound = mapUpstreamError({ status: 404, message: 'models/x not found' }, 'en');
+  assert.equal(notFound.status, 404);
+  assert.match(notFound.message, /model was not found/);
+  assert.equal(quotaId.message.includes(secret), false);
+  assert.equal(quotaEn.message.includes(secret), false);
 });

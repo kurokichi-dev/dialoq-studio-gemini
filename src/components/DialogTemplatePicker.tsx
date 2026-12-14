@@ -1,5 +1,5 @@
 import { Check, LayoutTemplate, Save, Trash2, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   buildCustomTemplateFromWorkspace,
   BUILTIN_TEMPLATES,
@@ -12,6 +12,7 @@ import {
 } from '../utils/dialogTemplates';
 import { useI18n } from '../utils/i18nContext';
 import type { SpeakerConfig } from '../utils/transcriptParser';
+import { useFocusTrap } from './useFocusTrap';
 
 interface DialogTemplatePickerProps {
   transcript: string;
@@ -42,27 +43,16 @@ export function DialogTemplatePicker({
   const [open, setOpen] = useState(false);
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
 
   const closeDrawer = () => {
     setOpen(false);
     triggerRef.current?.focus();
   };
 
-  // Drawer terbuka: fokus ke tombol tutup, Escape menutup dan
-  // mengembalikan fokus ke tombol Template.
-  useEffect(() => {
-    if (!open) return;
-    closeRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [open]);
+  // Drawer modal: Tab berputar di dalam, Escape menutup, fokus kembali
+  // ke tombol Template.
+  useFocusTrap(open, panelRef, () => setOpen(false));
 
   // Daftar gabungan: bawaan (nama diterjemahkan) + simpanan (nama apa adanya).
   const templates = useMemo<ResolvedTemplate[]>(
@@ -169,7 +159,9 @@ export function DialogTemplatePicker({
             aria-hidden="true"
           />
           <aside
+            ref={panelRef}
             role="dialog"
+            tabIndex={-1}
             aria-modal="true"
             aria-label={t('templateSectionTitle')}
             className="absolute right-0 top-0 h-full w-[min(94vw,400px)] bg-rail border-l border-room-800 shadow-2xl shadow-black/60 flex flex-col min-h-0"
@@ -190,7 +182,7 @@ export function DialogTemplatePicker({
                 </p>
               </div>
               <button
-                ref={closeRef}
+                data-autofocus
                 type="button"
                 onClick={closeDrawer}
                 aria-label={t('closePanel')}

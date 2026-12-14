@@ -1,4 +1,4 @@
-import { AlertCircle, Loader2, Play, Square } from 'lucide-react';
+import { AlertCircle, Loader2, Play, Square, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { base64ToAudioBlob } from '../utils/audioUtils';
 import {
@@ -19,6 +19,8 @@ import {
   type SpeakerId,
   type VoiceGender,
 } from '../utils/transcriptParser';
+import type { CharacterPreset } from '../utils/presets';
+import { PresetDialog } from './PresetDialog';
 
 interface SpeakerSettingsPanelProps {
   speakers: SpeakerConfig[];
@@ -126,6 +128,7 @@ export function SpeakerSettingsPanel({
   // satu waktu, jadi speaker yang sedang memuat/memutar disimpan tunggal.
   const [playingSpeaker, setPlayingSpeaker] = useState<SpeakerId | null>(null);
   const [loadingSpeaker, setLoadingSpeaker] = useState<SpeakerId | null>(null);
+  const [presetSpeaker, setPresetSpeaker] = useState<SpeakerId | null>(null);
   const [previewErrors, setPreviewErrors] = useState<
     Partial<Record<SpeakerId, string>>
   >({});
@@ -307,6 +310,17 @@ export function SpeakerSettingsPanel({
     onSpeakerVoiceChange(speaker, voice);
   };
 
+  // Preset hanya memasang voice + style pemeran itu; naskah tidak disentuh.
+  // Voice asing (preset lama/rusak) tidak dipasang.
+  const handleApplyPreset = (speaker: SpeakerId, preset: CharacterPreset) => {
+    if (PREBUILT_VOICES.some((voice) => voice.name === preset.voiceName)) {
+      handleVoiceChange(speaker, preset.voiceName);
+    }
+    if (preset.style.trim()) onSpeakerStyleChange(speaker, preset.style);
+  };
+
+  const presetConfig = speakers.find((config) => config.speaker === presetSpeaker);
+
   return (
     <aside
       aria-label={t('speakerSettingsAria')}
@@ -448,9 +462,27 @@ export function SpeakerSettingsPanel({
                 className="w-full min-h-11 lg:min-h-10 px-3 py-2 text-sm bg-room-950 text-room-100 placeholder:text-room-500 border border-room-700/80 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300 focus:border-violet-300 transition-colors"
               />
             </div>
+
+            <button
+              type="button"
+              onClick={() => setPresetSpeaker(config.speaker)}
+              aria-haspopup="dialog"
+              className={`inline-flex min-h-11 lg:min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-room-800 bg-room-800/70 px-3 text-xs font-medium text-room-300 transition-colors hover:bg-room-800 ${accent.hover} focus:outline-none focus-visible:ring-2 ${accent.focus}`}
+            >
+              <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('presetButton')}
+            </button>
           </section>
         );
       })}
+
+      {presetConfig && (
+        <PresetDialog
+          config={presetConfig}
+          onApply={(preset) => handleApplyPreset(presetConfig.speaker, preset)}
+          onClose={() => setPresetSpeaker(null)}
+        />
+      )}
     </aside>
   );
 }

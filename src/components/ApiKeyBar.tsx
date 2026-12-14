@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../utils/i18nContext';
+import { useFocusTrap } from './useFocusTrap';
 
 interface ApiKeyBarProps {
   apiKey: string;
@@ -35,24 +36,18 @@ export function ApiKeyBar({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
   const closePanel = (returnFocus: boolean) => {
     setOpen(false);
     if (returnFocus) triggerRef.current?.focus();
   };
 
-  // Popover terbuka: fokus langsung ke input, Escape menutup (fokus balik
-  // ke tombol status), klik di luar menutup tanpa merebut fokus.
+  // Popover modal: Tab berputar di dalam, Escape menutup dan fokus
+  // kembali ke tombol status (useFocusTrap); klik di luar tetap menutup.
+  useFocusTrap(open, panelRef, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
-    inputRef.current?.focus();
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
     const onPointerDown = (event: PointerEvent) => {
       if (
         containerRef.current &&
@@ -61,16 +56,12 @@ export function ApiKeyBar({
         setOpen(false);
       }
     };
-    document.addEventListener('keydown', onKeyDown);
     document.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('pointerdown', onPointerDown);
-    };
+    return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [open]);
 
   return (
-    <div ref={containerRef} className="relative shrink-0">
+    <div ref={containerRef} className="relative min-w-0">
       <button
         ref={triggerRef}
         type="button"
@@ -80,8 +71,8 @@ export function ApiKeyBar({
         aria-controls="api-key-panel"
         className={
           hasKey
-            ? 'inline-flex items-center gap-2 min-h-11 px-3.5 rounded-full text-xs font-medium text-room-200 bg-room-900 hover:bg-room-800 border border-room-700/80 transition-colors whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300'
-            : 'inline-flex items-center gap-2 min-h-11 px-4 rounded-full text-xs font-semibold text-room-950 bg-amber-400 hover:bg-amber-300 border border-amber-300 transition-colors whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 focus-visible:ring-offset-2 focus-visible:ring-offset-room-950'
+            ? 'inline-flex items-center gap-1.5 sm:gap-2 min-h-11 px-3 sm:px-3.5 max-w-full rounded-full text-xs font-medium text-room-200 bg-room-900 hover:bg-room-800 border border-room-700/80 transition-colors max-w-full whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300'
+            : 'inline-flex items-center gap-1.5 sm:gap-2 min-h-11 px-3 sm:px-4 max-w-full rounded-full text-xs font-semibold text-room-950 bg-amber-400 hover:bg-amber-300 border border-amber-300 transition-colors whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 focus-visible:ring-offset-2 focus-visible:ring-offset-room-950'
         }
       >
         {hasKey ? (
@@ -92,7 +83,7 @@ export function ApiKeyBar({
         ) : (
           <KeyRound className="w-4 h-4 shrink-0" aria-hidden="true" />
         )}
-        {hasKey ? t('apiKeyReady') : t('apiKeyAdd')}
+        <span className="truncate">{hasKey ? t('apiKeyReady') : t('apiKeyAdd')}</span>
         <ChevronDown
           className={`w-3.5 h-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
           aria-hidden="true"
@@ -101,8 +92,11 @@ export function ApiKeyBar({
 
       {open && (
         <div
+          ref={panelRef}
           id="api-key-panel"
           role="dialog"
+          aria-modal="true"
+          tabIndex={-1}
           aria-label={t('apiKeyPanelTitle')}
           className="absolute right-0 top-[calc(100%+8px)] z-50 w-[min(92vw,360px)] rounded-2xl border border-room-700/80 bg-room-900 p-4 shadow-2xl shadow-black/60"
         >
@@ -134,6 +128,7 @@ export function ApiKeyBar({
             </label>
             <input
               ref={inputRef}
+              data-autofocus
               id="gemini-api-key-input"
               type={showKey ? 'text' : 'password'}
               value={apiKey}

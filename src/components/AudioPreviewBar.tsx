@@ -1,4 +1,4 @@
-import { Download, FileArchive, Loader2, Pause, Play, AlertCircle, X, AudioLines } from 'lucide-react';
+import { Check, Download, FileArchive, History, Loader2, Pause, Play, AlertCircle, X, AudioLines } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { base64ToUint8Array, formatTime } from '../utils/audioUtils';
 import { ChunkedGenerationError, generateChunksSequentially } from '../utils/chunkedGeneration';
@@ -17,6 +17,7 @@ import {
   type PerTurnZipFile,
 } from '../utils/perTurnExport';
 import type { ParsedTurn, SpeakerConfig } from '../utils/transcriptParser';
+import { applyFinishingToWav, type FinishingSettings } from '../utils/audioFinishing';
 
 interface AudioPreviewBarProps {
   isGenerating: boolean;
@@ -42,6 +43,12 @@ interface AudioPreviewBarProps {
   onGenerate: () => void;
   onResume: () => void;
   onCancel: () => void;
+  finishing: FinishingSettings;
+  onFinishingChange: (finishing: FinishingSettings) => void;
+  onDiscardResume: () => void;
+  onOpenHistory: () => void;
+  /** Pemberitahuan halus (mis. riwayat tidak bisa disimpan), bukan error generate. */
+  noticeMessage: string | null;
 }
 
 type ExportNoticeKind = 'success' | 'partial' | 'error' | 'cancelled';
@@ -66,6 +73,11 @@ export function AudioPreviewBar({
   onGenerate,
   onResume,
   onCancel,
+  finishing,
+  onFinishingChange,
+  onDiscardResume,
+  onOpenHistory,
+  noticeMessage,
 }: AudioPreviewBarProps) {
   const { t, locale } = useI18n();
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -184,7 +196,8 @@ export function AudioPreviewBar({
         });
         successes.push({
           fileName: getPerTurnFileName(i, total, 'wav'),
-          audioBytes: applySpeedToWav(concatWavBytes(parts), speed),
+          // Urutan sama seperti preview: mentah -> speed -> finishing.
+          audioBytes: applyFinishingToWav(applySpeedToWav(concatWavBytes(parts), speed), finishing),
         });
       } catch (err: unknown) {
         const original = err instanceof ChunkedGenerationError ? err.originalError : err;
@@ -337,6 +350,14 @@ export function AudioPreviewBar({
                 {t('resumeGenerate', resumeInfo)}
               </button>
               <p className="text-[11px] leading-snug text-room-400">{t('resumeHint')}</p>
+              <button
+                type="button"
+                onClick={onDiscardResume}
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-room-400 transition-colors hover:bg-room-800/70 hover:text-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('resumeDiscard')}
+              </button>
             </div>
           )}
 
@@ -477,6 +498,35 @@ export function AudioPreviewBar({
               <p role="status" className="col-span-3 text-[11px] text-cyan-200">{t('speedProcessing')}</p>
             )}
           </div>
+
+          {/* Finishing lokal — tiga sakelar deck, diproses dari audio mentah
+              di memori; mengubahnya tidak pernah memanggil API. */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-xs font-semibold text-room-200">{t('finishingLabel')}</span>
+            {(
+              [
+                { key: 'normalize', label: t('finishingNormalize'), hint: t('finishingNormalizeHint') },
+                { key: 'trimSilence', label: t('finishingTrim'), hint: t('finishingTrimHint') },
+                { key: 'fade', label: t('finishingFade'), hint: t('finishingFadeHint') },
+              ] as Array<{ key: keyof FinishingSettings; label: string; hint: string }>
+            ).map(({ key, label, hint }) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={finishing[key]}
+                title={hint}
+                onClick={() => onFinishingChange({ ...finishing, [key]: !finishing[key] })}
+                className={`inline-flex min-h-[44px] lg:min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300 ${
+                  finishing[key]
+                    ? 'border-cyan-300/60 bg-cyan-300/10 text-cyan-100'
+                    : 'border-room-700 bg-room-900 text-room-400 hover:text-room-200'
+                }`}
+              >
+                {finishing[key] && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Kanan: download gabungan dan export per turn. Export per turn
@@ -572,10 +622,20 @@ export function AudioPreviewBar({
               <span className="min-w-0">{exportNotice.text}</span>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={onOpenHistory}
+            aria-haspopup="dialog"
+            className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-room-800 bg-room-900/70 px-4 py-2 text-sm font-semibold text-room-200 transition-colors hover:bg-room-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300"
+          >
+            <History className="h-4 w-4 text-cyan-200" aria-hidden="true" />
+            {t('historyButton')}
+          </button>
         </div>
       </div>
 
-      {(!hasApiKey || errorMessage) && (
+      {(!hasApiKey || errorMessage || noticeMessage) && (
         <div className="mt-3 space-y-2">
           {!hasApiKey && (
             <div
@@ -591,6 +651,12 @@ export function AudioPreviewBar({
               >
                 {t('createApiKey')}
               </a>
+            </div>
+          )}
+
+          {noticeMessage && (
+            <div role="status" className="rounded-lg border border-cyan-800/70 bg-cyan-950/40 p-3 text-xs leading-relaxed text-cyan-100">
+              {noticeMessage}
             </div>
           )}
 
