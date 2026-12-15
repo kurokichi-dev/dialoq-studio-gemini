@@ -98,7 +98,12 @@ export function ApiKeyBar({
           aria-modal="true"
           tabIndex={-1}
           aria-label={t('apiKeyPanelTitle')}
-          className="absolute right-0 top-[calc(100%+8px)] z-50 w-[min(92vw,360px)] rounded-2xl border border-room-700/80 bg-room-900 p-4 shadow-2xl shadow-black/60"
+          // Mobile: panel dipaku ke viewport, bukan ke tombol status.
+          // Tombolnya masih jauh dari tepi kanan (bahasa + bantuan ada di
+          // sebelahnya), jadi absolute right-0 selebar 360px dulu jebol
+          // keluar sisi kiri layar HP. Mulai sm ruangnya cukup dan panel
+          // kembali jadi popover sejajar tombol seperti semula.
+          className="fixed inset-x-3 top-[72px] z-50 max-h-[calc(100dvh-84px)] overflow-y-auto rounded-2xl border border-room-700/80 bg-room-900 p-4 shadow-2xl shadow-black/60 sm:absolute sm:inset-x-auto sm:right-0 sm:top-[calc(100%+8px)] sm:w-[360px] sm:max-h-none sm:overflow-visible"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
